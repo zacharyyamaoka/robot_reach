@@ -50,7 +50,7 @@ import time
 
 import numpy as np
 
-from .codes import CODE_COLORS, CODE_LABELS, COLORMAPS, DEFAULT_COLORMAP, LEVEL_MEANINGS, LEVEL_NAMES, Code, code_rgb, is_collision
+from .codes import CODE_COLORS, CODE_LABELS, COLORMAPS, DEFAULT_COLORMAP, LEVEL_MEANINGS, LEVEL_NAMES, Code, code_rgb, is_collision, swatch_html
 from .joint_space import joint_label, joint_labels, joint_map, ranges_of
 from .orientations import OrientationSet
 from .overlay import COLOR_BY, ReachOverlay, bins, color_mode
@@ -173,7 +173,8 @@ DECORATE_JS = """(() => {
       if (t.startsWith('\u2713 ')) {
         b.style.background = '#228be6'; b.style.color = '#fff'; b.style.border = '1px solid #228be6';
       } else if (t.startsWith('\u25cb ')) {
-        b.style.background = '#fff'; b.style.color = '#495057'; b.style.border = '1px solid #ced4da';
+        // WHY Mantine's own variables: they follow viser's live light/dark scheme (was a fixed white chip).
+        b.style.background = 'var(--mantine-color-body)'; b.style.color = 'var(--mantine-color-text)'; b.style.border = '1px solid var(--mantine-color-default-border)';
       }
     });
     const legend = window.__rrLegend || {};
@@ -341,7 +342,9 @@ class ReachViewer:
                 home_target=tuple(float(c) for c in self.center),
                 home_distance=max(0.6, 1.7 * self.extent),
                 home_direction=(0.15, -1.0, 0.35) if self.planar else (1.0, -1.0, 0.8),
-                dark_mode=False,
+                # WHY "auto": each tab follows its reader's light/dark scheme (<html data-theme> pins it);
+                # was pinned light, a white page under a dark OS (Zach, 2026-11-30: viewers switch light/dark).
+                dark_mode="auto",
             )
             self.viewer = Viewer(cfg)
             self.server = self.viewer.server
@@ -1150,7 +1153,7 @@ class ReachViewer:
 
     def _code_legend(self, codes) -> str:
         return "<small>" + " ".join(
-            f"<span style='color:rgb{CODE_COLORS[Code(int(c))]}'>●</span> {CODE_LABELS[Code(int(c))]}" for c in codes if c != Code.PAD
+            f"{swatch_html(CODE_COLORS[Code(int(c))])} {CODE_LABELS[Code(int(c))]}" for c in codes if c != Code.PAD
         ) + "</small>"
 
     # ================================================================== selection
@@ -1332,7 +1335,7 @@ class ReachViewer:
             parts = sorted(self.contact)
             touching = "\n\n<small>in contact (red): " + (", ".join(parts) if parts else "the red skeleton points") + "</small>"
         self.g_jog_md.content = (
-            f"<span style='color:rgb{CODE_COLORS[Code(code)]}'>●</span> **{CODE_LABELS[Code(code)]}**"
+            f"{swatch_html(CODE_COLORS[Code(code)])} **{CODE_LABELS[Code(code)]}**"
             + (f" · tool ({tip[0]:+.3f}, {tip[1]:+.3f}, {tip[2]:+.3f}) m" if ok[0] else "")
             + tau_txt + touching
         )

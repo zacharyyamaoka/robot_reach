@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .codes import CODE_COLORS, Code
+from .codes import CODE_COLORS, Code, swatch_html
 from .rest import PoseChoice, RestReport, RestStudy, candidate_poses, named_poses, rank
 
 INK = (40, 44, 52)
@@ -90,7 +90,7 @@ class RestViewer:
 
             cfg = ViewerConfig(host=host, port=port, title=title or ("Rest · " + (study.name or self.arm.name)), grid=False,
                                home_target=tuple(map(float, center)), home_distance=max(0.8, 1.9 * self.extent),
-                               home_direction=direction, dark_mode=False, control_width="large")
+                               home_direction=direction, dark_mode="auto", control_width="large")
             self.viewer = Viewer(cfg)
             self.server = self.viewer.server
             self.viewer.camera.fit_home(tuple(np.minimum(lo, hi)), tuple(np.maximum(lo, hi)), direction=direction, margin=1.15)
@@ -310,7 +310,7 @@ class RestViewer:
         col = CODE_COLORS[code]
         where = f"jogged from **{html.escape(self.pose_name)}**" if jogged else f"**{html.escape(self.pose_name)}**"
 
-        self.g_jog_md.content = f"<span style='color:rgb{col}'>●</span> {r.code_label} · {where} · measured in {1e3 * r.seconds:.0f} ms"
+        self.g_jog_md.content = f"{swatch_html(col)} {r.code_label} · {where} · measured in {1e3 * r.seconds:.0f} ms"
 
     def _rank(self):
         try:

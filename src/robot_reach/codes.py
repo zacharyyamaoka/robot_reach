@@ -80,6 +80,17 @@ CODE_LABELS: dict[Code, str] = {
 }
 
 
+def swatch_html(rgb) -> str:
+    """An inline colour swatch for a code's colour in viser markdown/HTML.
+
+    WHY a bordered box, not a coloured "●" glyph: some code colours are near the page colour (NO_SOLUTION
+    (242,242,242) on a light page, amber 2.1:1 on white), so a glyph alone vanished in one theme or the
+    other. A grey ring reads on light and dark alike, and the fill stays the exact scene colour."""
+    r, g, b = (int(v) for v in rgb)
+    return (f"<span style='display:inline-block;width:0.75em;height:0.75em;border-radius:50%;vertical-align:-0.05em;"
+            f"background:rgb({r},{g},{b});box-shadow:0 0 0 1px rgba(128,128,128,0.85)'></span>")
+
+
 def code_rgb(codes: np.ndarray) -> np.ndarray:
     """(...) int codes -> (..., 3) uint8 colours."""
     codes = np.asarray(codes)
