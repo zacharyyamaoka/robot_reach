@@ -195,3 +195,34 @@ def goals_example():
 
 
 REST_EXAMPLES = {"shoulder3": goals_example}
+
+
+# --------------------------------------------------------------------------- ready / rest pose (robot_reach.ready)
+def ready_example(out_dir: Path | None = None):
+    """The UR5e + Robotiq 2F-85 beside a belt under an overhead camera (illustrative numbers, the shape
+    of the rig: Zach's 2026-12-01 ready-pose ask). Returns (arm, zone, camera).
+
+    - The arm's base on a pedestal, its top at z 0; the belt's top 0.10 m below it.
+    - The belt runs along y; the pick zone is 0.70 m of it, 0.40 m wide, centred 0.55 m in front (x).
+    - The tallest item passing: 60 mm. The camera: 0.85 m over the belt's centre, looking straight down."""
+    from .goals import Camera
+    from .ready import PickZone
+    from .urdf import arm_from_urdf
+
+    out_dir = Path(out_dir) if out_dir is not None else Path(__file__).resolve().parents[2] / "out" / "ready"
+    found = urdf_examples(out_dir)["found"]
+    if "ur5e + 2F-85 (URDF)" not in found:
+        raise FileNotFoundError(f"ready example needs the UR5e and Robotiq 2F-85 URDFs ({UR5E_URDF}, {ROBOTIQ_2F85_URDF})")
+    path, tip, _ = found["ur5e + 2F-85 (URDF)"]
+    import dataclasses
+    import math
+
+    # WHY these drive limits: UR5e datasheet, every joint +-180 deg/s; acceleration is not on the datasheet,
+    # so the library default stands (and the table's notes say so)
+    arm = dataclasses.replace(arm_from_urdf(path, tip, meshes=True, name="UR5e + 2F-85"), velocity_limits=(math.pi,) * 6)
+    zone = PickZone(centre=(0.55, 0.0, -0.10), length=0.70, width=0.40, along=(0.0, 1.0, 0.0), item_height=0.06, name="belt")
+    camera = Camera((0.55, 0.0, 0.75), look=(0.0, 0.0, -1.0), resolution_deg=0.4, margin_bins=1, name="overhead camera")
+    return arm, zone, camera
+
+
+READY_EXAMPLES = {"ur5e_belt": ready_example}

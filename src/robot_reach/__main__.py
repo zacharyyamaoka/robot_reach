@@ -4,6 +4,7 @@
     python -m robot_reach run ur5e rr         # compute + save + PNG figures
     python -m robot_reach view out/ur5e       # view saved results
     python -m robot_reach rest shoulder3      # the rest-pose explorer (spec: an example, file.py:func or module:func)
+    python -m robot_reach ready ur5e_belt     # ready / rest pose by a weighted sum: weights as sliders (robot_reach.ready)
 """
 
 from __future__ import annotations
@@ -110,6 +111,10 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] == "rest":
         return rest_main(argv[1:])
+    if argv and argv[0] == "ready":
+        from .ready_viewer import cli as ready_cli
+
+        return ready_cli(argv[1:])
 
     ap = argparse.ArgumentParser(prog="robot_reach")
     sub = ap.add_subparsers(dest="cmd", required=True)

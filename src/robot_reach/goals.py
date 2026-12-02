@@ -267,6 +267,11 @@ def arm_points_for_camera(arm, q: np.ndarray, max_per_mesh: int | None) -> np.nd
 def occlusion(camera: Camera, region: np.ndarray, arm_points: np.ndarray) -> float:
     """Fraction of `region` points the arm hides from `camera`: a z-buffer of the arm's points in the
     camera's image (bins of `resolution_deg`, the silhouette grown by `margin_bins`)."""
+    return float(np.mean(occlusion_mask(camera, region, arm_points)))
+
+
+def occlusion_mask(camera: Camera, region: np.ndarray, arm_points: np.ndarray) -> np.ndarray:
+    """(P,) bool: which `region` points the arm hides from `camera` (`occlusion` is its mean)."""
     region = np.asarray(region, float)
     c = np.asarray(camera.position, float)
     look = np.asarray(camera.look, float) if camera.look is not None else region.mean(0) - c
@@ -297,8 +302,7 @@ def occlusion(camera: Camera, region: np.ndarray, arm_points: np.ndarray) -> flo
         for dv in range(-camera.margin_bins, camera.margin_bins + 1):
             grown = np.minimum(grown, np.roll(np.roll(zbuf, du, axis=0), dv, axis=1))
     iu, iv = np.floor((ru - u0) / bin_).astype(int), np.floor((rv - v0) / bin_).astype(int)
-    hidden = grown[iu, iv] < rz - 1e-3
-    return float(np.mean(hidden))
+    return grown[iu, iv] < rz - 1e-3
 
 
 # =========================================================================== limp: a passive rest

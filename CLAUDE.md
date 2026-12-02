@@ -15,3 +15,5 @@ BAM Reach v2 (project note: ~/zach_brain/PROJECT - BAM Reach.md). Read README.md
 - Arm-specific adapters (bam_fb_v2: bam_ws `docs/named_poses/rest_explorer/`) live with the arm, never here.
 - Pose goals (`goals.py`): a `PoseGoal` (clearances, held/limp, workspace + readiness, weights) -> gates, Pareto set, pick, NamedPose-ready
   record. Robot-agnostic: no belt- or arm-specific code here; an arm's own sampler goes in `RestStudy.sampler`.
+- Ready / rest by weighted sum (`ready.py`, `ready_viewer.py`): measure candidates once (`PoseTable`, saved .ready.npz), `score` is pure and
+  fast so weights / item height are sliders. Cell numbers live in `examples.ready_example`, not in ready.py.

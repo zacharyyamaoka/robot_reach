@@ -297,6 +297,31 @@ bam_ws): `docs/named_poses/rest_explorer/` — the full arm's CAD meshes and 15c
 belt, the fitted J2/C1 comp, the description's named poses — launched with its `rest-explorer`
 script. Its numbers match the 2026-11-20 W1-plumb study on all 11 of its poses within 2e-6 W and 1e-12 mm (test tolerance 0.01 W, 0.1 mm: `rest-explorer test`).
 
+### A ready or rest pose by a weighted sum (`robot_reach.ready`)
+
+The lighter, faster path: sample candidate poses once, measure a few metrics, and let a linear weighted sum
+pick one — re-scored in well under a second whenever the weights or the item height change.
+
+```bash
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach ready ur5e_belt
+```
+
+```python
+from robot_reach import ready as R
+from robot_reach.examples import ready_example
+
+arm, zone, camera = ready_example()                       # UR5e + 2F-85, a belt, an overhead camera
+table = R.measure(arm, zone, camera, *R.candidates(arm, zone))   # slow, once (save with table.save)
+best = R.pick(table, R.score(table, R.READY, item_height=0.10))  # fast: any weights, any item height
+best.q, best.joint_deg(), best.values
+```
+
+Metrics (each a cost 0 best .. 1 worst): `readiness` (mean s to a hover over every belt point), `reach`
+(mean distance to the item tops), `clearance` (gap over the tallest item), `occlusion` (belt the camera
+loses), `torque` (static gravity torque, from the URDF's masses), `aim` (tool from straight down). Presets
+`R.READY` and `R.REST`. The explorer: weights as sliders, the arm at the pick (or any rank), a heat map on the
+belt, every item labelled with its distance and time, what the camera loses.
+
 ## Drawing into someone else's scene
 
 ```python

@@ -179,8 +179,11 @@ def _geometries(root: ET.Element) -> tuple[UrdfGeometry, ...]:
 class UrdfModel:
     """The joint tree of one URDF: links, joints, the root, the leaves, and chains through it."""
 
-    def __init__(self, name: str, links: tuple[str, ...], joints: tuple[UrdfJoint, ...], geometries: tuple[UrdfGeometry, ...] = ()):
+    def __init__(self, name: str, links: tuple[str, ...], joints: tuple[UrdfJoint, ...], geometries: tuple[UrdfGeometry, ...] = (),
+                 inertials: dict[str, tuple[float, np.ndarray]] | None = None):
         self.name, self.links, self.joints, self.geometries = name, links, joints, geometries
+        # link -> (mass kg, centre of mass (3,) in the link frame), from each <inertial>
+        self.inertials = dict(inertials or {})
         self._parent_joint: dict[str, UrdfJoint] = {}
         for joint in joints:
             if joint.child in self._parent_joint:
@@ -254,7 +257,20 @@ def parse_urdf(xml: str) -> UrdfModel:
         for link in (joint.parent, joint.child):
             if link not in links:
                 links.append(link)
-    return UrdfModel(root.get("name", "robot"), tuple(links), joints, _geometries(root))
+    return UrdfModel(root.get("name", "robot"), tuple(links), joints, _geometries(root), _inertials(root))
+
+
+def _inertials(root: ET.Element) -> dict[str, tuple[float, np.ndarray]]:
+    """link -> (mass, centre of mass in the link frame) for every link with a positive <inertial> mass."""
+    out = {}
+    for link in root.findall("link"):
+        inertial = link.find("inertial")
+        mass = None if inertial is None else inertial.find("mass")
+        if mass is None or float(mass.get("value", 0.0)) <= 0:
+            continue
+        com = _origin(inertial)[:3, 3]
+        out[link.get("name")] = (float(mass.get("value")), com)
+    return out
 
 
 def _read(source) -> tuple[UrdfModel, Path | None]:
@@ -837,6 +853,21 @@ def arm_from_urdf(
         kwargs["tool_offset"] = None if offset is None else offset.tolist()
         meta["factory"] = ["robot_reach.urdf", "arm_from_urdf", kwargs]
     solver_text = "numeric IK" if ik is None else "given IK"
+    # Point masses from the URDF's <inertial>s (every link the chain carries, gripper links included), so
+    # holding power / gravity torque work on any URDF arm. WHY the root's own mass is dropped: it never moves.
+    mass_points, masses = None, ()
+    carried = [link for link in model.inertials if link != chain.base_link]
+    if carried:
+        placed, poser = model.link_poser(chain, carried)
+        placed = [link for link in placed if link != chain.base_link]
+        if placed:
+            _, poser = model.link_poser(chain, placed)
+            coms = np.array([np.append(model.inertials[link][1], 1.0) for link in placed])
+            masses = tuple(model.inertials[link][0] for link in placed)
+
+            def mass_points(q: np.ndarray, _poser=poser, _coms=coms) -> np.ndarray:
+                T = _poser(np.atleast_2d(np.asarray(q, float)))  # (N, L, 4, 4)
+                return np.einsum("nlij,lj->nli", T, _coms)[..., :3]
     meta["joint_axes"] = lambda q: chain._walk(q)[1:]
     configurations = None
     if chain.dof == 6 and looks_like_ur(chain.joint_names):
@@ -860,6 +891,8 @@ def arm_from_urdf(
         meshes=arm_meshes,
         mesh_poses=mesh_poses,
         configurations=configurations,
+        mass_points=mass_points,
+        masses=masses,
     )
 
 
