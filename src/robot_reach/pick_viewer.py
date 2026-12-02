@@ -204,7 +204,7 @@ def checks_html(s: PickSolution) -> str:
         colour = "color:#d62828;font-weight:600;" if c.ok is False else ("opacity:0.7;" if c.ok is None else "")
         hint = html.escape(c.hint + (f" [{c.kind}]" if c.kind else ""), quote=True)
         value = html.escape(c.why or ("ok" if c.ok else "not judged"))
-        rows.append(f'<tr title="{hint}" style="{colour}"><td style="padding:2px 6px 2px 0;white-space:nowrap;vertical-align:top">{c.mark} '
+        rows.append(f'<tr title="{hint}" style="{colour}"><td style="padding:2px 6px 2px 0;vertical-align:top;word-break:break-word">{c.mark} '
                     f'{html.escape(c.title or c.name)}</td><td style="padding:2px 0;word-break:break-word">{value}</td></tr>')
     return ('<table style="width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed">'
             '<colgroup><col style="width:42%"><col></colgroup>' + "".join(rows) + "</table>")
