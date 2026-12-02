@@ -30,6 +30,7 @@ import numpy as np
 
 from .codes import colormap_rgb
 
+OPENING_DEBOUNCE_S = 0.2  # the opening slider solves once it has rested this long
 INK = (40, 44, 52)
 MUTED = (150, 156, 166)
 BELT = (205, 210, 218)
@@ -153,6 +154,9 @@ class PickScene:
     # "3 lines each line with 2 check boxes. It matches basically like the Ik picker"). ``locked``: the boxes are shown greyed (the
     # five-bar's elbow: "the elbow is always fixed")
     branch_axes: tuple = ()
+    # the IK ORDER PREFERENCE the source sorts solutions by: (({key: words}), (default key order)) - the panel's editor sends
+    # solve(preference=[key, ...]) (Zach, 2026-12-02: "the robot arm, can basically define a IK preference")
+    preference: tuple = ()
 
 
 class PickSource(Protocol):
@@ -161,7 +165,7 @@ class PickSource(Protocol):
     def load(self, look: str, progress: Callable[[str], None]) -> PickScene: ...
 
     def solve(self, look: str, proposal: GraspProposal, opening_mm: float, raw: bool = False,
-              options: dict | None = None, mask: dict | None = None) -> list[PickSolution]:
+              options: dict | None = None, mask: dict | None = None, preference: list | None = None) -> list[PickSolution]:
         """Every IK solution of ``proposal`` (``raw``: without the source's own post-processing, e.g. a claw snap; ``options``: the
         scene's ``toggles`` by name, when it has any; ``mask``: the ticked branch options per axis, when the scene has branch_axes)."""
         ...
@@ -327,10 +331,13 @@ class PickViewer:
         self._shown: list[int] = []
         self._marker_handles: list = []
         self._draw_lock = threading.RLock()
+        self._open_timer: threading.Timer | None = None
+        self._pref: list = []
         self._solve_seq = 0
         with g.add_folder("Solutions"):
             self.h_count = g.add_markdown("")
             self.h_mask_folder = g.add_folder("IK solution mask")
+            self.h_hidden = g.add_markdown("")
             self.h_solution = g.add_dropdown("Solution", ("(none)",))
             self.h_solution.on_update(lambda _: self._solution_from_dropdown())
             prev_next = g.add_button_group("Step", ("◀ Prev", "Next ▶"))
@@ -355,7 +362,11 @@ class PickViewer:
             self.h_band = g.add_checkbox("Bands", True, hint="The source's labelled regions on the belt (e.g. where held picks were)")
             self.h_band.on_update(lambda _: self._set_visible("band", self.h_band.value))
             self.h_frames = g.add_checkbox("Pose frames", True, hint="The grasp pose and the mounts its offsets give, as 6-DOF axes")
+            self.h_arm = g.add_checkbox("Arm", True, hint="Hide the arm to see the claw sections, the frames and the cloud under it")
+            self.h_arm.on_update(lambda _: self._draw_solution())
             self.h_frames.on_update(lambda _: self._draw_solution())
+        self.h_pref_folder = g.add_folder("IK order preference", expand_by_default=False)
+        self._pref_handles: list = []
 
     def _status(self, text: str) -> None:
         self.h_status.content = text
@@ -404,6 +415,7 @@ class PickViewer:
             self.h_limits.content = scene.limits_md
             self._build_toggles(scene)
             self._build_masks(scene)
+            self._build_preference(scene)
             self._draw_scene()
             self._draw_proposals()
             # the first object's top grasp: the source lists the look's own target first (what the run tried to pick)
@@ -442,24 +454,66 @@ class PickViewer:
                     handle = self.server.gui.add_checkbox(f"{axis}: {option}", bool(default), disabled=locked,
                                                           hint="fixed: the arm is built in this branch" if locked else
                                                           "Unticked: its solutions still show, failing 'mask: not selected'")
-                    handle.on_update(lambda _: self._solve_selected())  # the mask is part of the IK's question: re-solve live
+                    handle.on_update(lambda _, a=axis, h=handle: self._mask_changed(a, h))
                     self._masks[axis][option] = handle
+
+    def _mask_changed(self, axis: str, handle) -> None:
+        """At least one box per axis (Zach, 2026-12-02: "the J1 root should enforce that at least one check box is done"): unticking the
+        last re-ticks it, with a note; otherwise the mask is part of the IK's question - re-solve live."""
+
+        if not any(h.value for h in self._masks.get(axis, {}).values()):
+            handle.value = True
+            self._status(f"*{html.escape(axis)}: at least one box stays ticked*")
+            return
+        self._solve_selected()
 
     def masks(self) -> dict[str, set[str]]:
         return {axis: {option for option, h in boxes.items() if h.value} for axis, boxes in self._masks.items()}
 
     def _refresh_shown(self, keep: bool = True) -> None:
         with self.lock:
-            # WHY every solution stays listed: a masked branch is the source's failed "mask" check (the IK picker's), not a hidden one
-            self._shown = list(range(len(self.solutions)))
+            # WHY the dropdown follows the mask (Zach, 2026-12-02: "depending on what solutions you want to see you should change what
+            # solutions show up in the drop down"): a masked branch still carries its failed "mask" check, counted, but is not listed
+            self._shown = masked(self.solutions, self.masks()) if self._masks else list(range(len(self.solutions)))
             if self._shown and (not keep or self.index not in self._shown):
                 self.index = next((k for k in self._shown if self.solutions[k].ok), self._shown[0])
+        hidden = len(self.solutions) - len(self._shown)
+        self.h_hidden.content = f"{hidden} hidden by the mask" if hidden else ""
         self._syncing = True
         try:
             self.h_solution.options = solution_choices(self.solutions, self._shown) or ("(none)",)
         finally:
             self._syncing = False
         self._draw_solution()
+
+    def _build_preference(self, scene: PickScene) -> None:
+        for h in self._pref_handles:
+            h.remove()
+        self._pref_handles = []
+        if not scene.preference:
+            self.h_pref_folder.visible = False
+            return
+        words, default = scene.preference
+        self._pref_words = dict(words)
+        choices = ("(none)",) + tuple(self._pref_words.values())
+        self.h_pref_folder.visible = True
+        with self.h_pref_folder:
+            self._pref_handles.append(self.server.gui.add_markdown(
+                "Solutions are listed in this order; the first that passes is shown. The arm's default is set for you."))
+            for k in range(len(self._pref_words)):
+                key = default[k] if k < len(default) else None
+                handle = self.server.gui.add_dropdown(f"{k + 1}.", choices, initial_value=self._pref_words.get(key, "(none)"))
+                handle.on_update(lambda _: self._solve_selected())
+                self._pref_handles.append(handle)
+
+    def preference(self) -> list:
+        by_words = {w: k for k, w in self._pref_words.items()}
+        out = []
+        for h in self._pref_handles[1:]:
+            key = by_words.get(h.value)
+            if key is not None and key not in out:
+                out.append(key)
+        return out
 
     def options(self) -> dict:
         return {name: bool(handle.value) for name, handle in self._toggles.items()}
@@ -590,6 +644,16 @@ class PickViewer:
             thread.join()
 
     def _opening_moved(self) -> None:
+        """Debounced (Zach, 2026-12-02: "add a debounce timer to opening slider ... add the debounced target so its not moving
+        constantly"): the solve runs once the slider has rested OPENING_DEBOUNCE_S, so the arm moves once per settled value."""
+
+        if self._open_timer is not None:
+            self._open_timer.cancel()
+        self._open_timer = threading.Timer(OPENING_DEBOUNCE_S, self._opening_settled)
+        self._open_timer.daemon = True
+        self._open_timer.start()
+
+    def _opening_settled(self) -> None:
         if self.selected is None or self.look is None:
             return
         p = self.source.retarget(self.look, self.selected, float(self.h_open.value), self.selected.target)
@@ -617,13 +681,15 @@ class PickViewer:
             kwargs["options"] = self.options()
         if self._masks:
             kwargs["mask"] = self.masks()
+        if self._pref_handles:
+            kwargs["preference"] = self.preference()
         solutions = self.source.solve(self.look, proposal, opening, **kwargs)
         with self.lock:
             if seq != self._solve_seq:
                 return  # a newer solve started meanwhile: its answer is the one to show
             previous = self.solutions[self.index].label if self.solutions and self.index < len(self.solutions) else None
             self.solutions = list(solutions)
-            shown = list(range(len(self.solutions)))
+            shown = (masked(self.solutions, self.masks()) if self._masks else []) or list(range(len(self.solutions)))
             same = next((k for k in shown if self.solutions[k].label == previous), None)  # a live re-solve keeps the branch on screen
             first = next((k for k in shown if self.solutions[k].ok), None)
             if first is None:
@@ -724,7 +790,8 @@ class PickViewer:
             position, wxyz = tuple(map(float, T[:3, 3])), tuple(map(float, _wxyz(T[:3, :3])))
             for handle in (grey, red):
                 handle.position, handle.wxyz = position, wxyz
-            grey.visible, red.visible = name not in bad, name in bad
+            arm = bool(self.h_arm.value)
+            grey.visible, red.visible = arm and name not in bad, arm and name in bad
             self._part_colour[name] = PROBLEM if name in bad else ARM
 
     # ================================================================== gizmo

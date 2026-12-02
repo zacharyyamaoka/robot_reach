@@ -41,12 +41,14 @@ class FakeSource:
                          proposals=proposals, surface=np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float), count_md="N = 3",
                          toggles=(("Hand offset", True, "the hand's length"),),
                          branch_axes=(("J1 root", (("normal", True), ("flipped", True))),
-                                      ("elbow", (("working", True), ("reflected", False)), True)))
+                                      ("elbow", (("working", True), ("reflected", False)), True)),
+                         preference=({"elbow": "elbow: working first", "w3": "|W3| nearest 0 first"}, ("elbow", "w3")))
 
-    def solve(self, look, proposal, opening_mm, raw=False, options=None, mask=None):
+    def solve(self, look, proposal, opening_mm, raw=False, options=None, mask=None, preference=None):
         self.calls.append((proposal.key, round(opening_mm, 1), raw))
         self.options = options
         self.mask = mask
+        self.preference = preference
         mk = lambda ok, why: Check(name="reach", ok=ok, why=why, title="Five-bar reaches", hint="what it tests", kind="solver")  # noqa: E731
         return [PickSolution(label=f"{proposal.key} sol {k}", checks=(mk(k == 0, "" if k == 0 else "8 mm out"),),
                              part_poses={"l1": _T(k), "hand": _T(k)}, reached=k != 2, bad_parts=("l1",) if k else (),
@@ -85,15 +87,21 @@ def test_click_solves_that_grasp(viewer):
 
 
 def test_step_and_red_parts(viewer):
-    assert viewer._shown == [0, 1, 2]  # nothing hidden: a masked branch is the source's failed "mask" check
+    assert viewer._shown == [0, 2]  # the dropdown follows the mask: the reflected elbow (1) is counted, not listed
+    assert "1 hidden by the mask" in viewer.h_hidden.content
+    assert len(viewer.h_solution.options) == 2
     assert viewer.source.mask == {"J1 root": {"normal", "flipped"}, "elbow": {"working"}}
     assert viewer._masks["elbow"]["reflected"].disabled  # locked axis: greyed
     viewer.step(1)
-    assert viewer.index == 1 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
+    assert viewer.index == 2 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
     grey, red = viewer._part_handles["l1"]
     assert red.visible and not grey.visible
     assert "color:#d62828" in viewer.h_checks.content  # the failed check's row is red
-    viewer.step(2)
+    viewer.h_arm.value = False  # the Scene's Arm toggle hides it
+    viewer._draw_solution()
+    assert not red.visible and not grey.visible
+    viewer.h_arm.value = True
+    viewer.step(1)
     assert viewer.index == 0
     viewer._masks["J1 root"]["flipped"].value = False  # a mask change re-solves with it
     viewer._solve_selected(wait=True)
@@ -101,8 +109,11 @@ def test_step_and_red_parts(viewer):
 
 
 def test_opening_re_solves_live(viewer):
+    import time
+
     n = len(viewer.source.calls)
     viewer.h_open.value = 41.0
+    time.sleep(0.5)  # the debounce
     viewer.wait_idle(30)
     assert len(viewer.source.calls) > n and viewer.source.calls[-1][1] == 41.0  # no Re-solve button: the slider solves
 
@@ -128,3 +139,29 @@ def test_toggles_reach_the_source_and_markers_are_drawn(viewer):
     viewer._solve_selected(wait=True)
     assert viewer.source.options == {"Hand offset": False}
     assert len(viewer._marker_handles) == 6  # two 6-DOF frames, each with its label and leader line
+
+
+def test_the_last_box_on_an_axis_stays_ticked(viewer):
+    normal, flipped = viewer._masks["J1 root"]["normal"], viewer._masks["J1 root"]["flipped"]
+    flipped.value = False
+    viewer.wait_idle(30)
+    normal.value = False
+    viewer._mask_changed("J1 root", normal)
+    assert normal.value  # re-ticked: at least one per axis
+    flipped.value = True
+
+
+def test_the_opening_is_debounced_and_the_preference_reaches_the_source(viewer):
+    import time
+
+    viewer.wait_idle(30)
+    assert viewer.source.preference == ["elbow", "w3"]  # the arm's default, as the editor shows it
+    n = len(viewer.source.calls)
+    for mm in (30.0, 31.0, 32.0, 33.0):  # a drag: four values inside the debounce window
+        viewer.h_open.value = mm
+    time.sleep(0.6)
+    viewer.wait_idle(30)
+    assert len(viewer.source.calls) - n == 1 and viewer.source.calls[-1][1] == 33.0  # one solve, at the value it rested on
+    viewer._pref_handles[1].value = "|W3| nearest 0 first"
+    viewer.wait_idle(30)
+    assert viewer.source.preference == ["w3"]
