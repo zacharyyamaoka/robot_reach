@@ -706,8 +706,12 @@ class PickViewer:
             handle = self.server.scene.add_frame(f"/frames/{k}", axes_length=0.08 if k == 0 else 0.06, axes_radius=0.003 if k == 0 else 0.002,
                                                  origin_radius=0.005 if k == 0 else 0.0035, position=tuple(map(float, T[:3, 3])),
                                                  wxyz=tuple(map(float, _wxyz(T[:3, :3]))))
-            # the label on the frame's own x axis tip, staggered: the two mounts sit ~20 mm apart and their labels overlapped
-            self.server.scene.add_label(f"/frames/{k}/label", label, position=(0.03 + 0.025 * k, 0.0, 0.0))  # a child: goes with it
+            # the label in WORLD space, stacked straight up from the frame (the two mounts sit ~20 mm apart, the grasp pose under the
+            # object's label: labels riding the frames' own axes overlapped), joined to it by a thin leader
+            top = T[:3, 3] + np.array((0.0, 0.0, 0.05 + 0.035 * k))
+            self._marker_handles.append(self.server.scene.add_label(f"/frame_labels/{k}", label, position=tuple(map(float, top))))
+            self._marker_handles.append(self.server.scene.add_line_segments(
+                f"/frame_labels/{k}_leader", np.array([[T[:3, 3], top]], np.float32), np.array((150, 156, 166), np.uint8), thickness=0.0008))
             self._marker_handles.append(handle)
 
     def _pose_parts(self, poses: dict[str, np.ndarray], bad: set[str], dim: bool = False) -> None:

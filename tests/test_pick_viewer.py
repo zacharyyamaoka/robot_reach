@@ -127,4 +127,4 @@ def test_toggles_reach_the_source_and_markers_are_drawn(viewer):
     viewer._toggles["Hand offset"].value = False
     viewer._solve_selected(wait=True)
     assert viewer.source.options == {"Hand offset": False}
-    assert len(viewer._marker_handles) == 2  # two 6-DOF frames, each with its label
+    assert len(viewer._marker_handles) == 6  # two 6-DOF frames, each with its label and leader line
