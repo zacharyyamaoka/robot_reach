@@ -246,6 +246,17 @@ Viewer options (after the spec): `--pose NAME`, `--set JOINT=DEG` (a scripted jo
 **Save PNG + card** button writes), `--no-view`, `--port`. The spec is an example name,
 `/abs/file.py:func` or `module:func` returning a `RestStudy`.
 
+### Pick IK debugger (`robot_reach.pick_viewer`)
+
+Debug an arm's picks: a looked-at scene (point cloud, keep-out boxes, the belt), each object's top-ranked grasp as a clickable
+claw section, and every IK solution of the one you click - the arm posed there, Prev / Next through them, every check with ✓ / ✗ and
+a tooltip (what it tests, where its limit comes from), only the offending links red, an unreached branch still drawn (red) - beside a
+reach map of where grasps are reachable at all. An opening slider, Re-solve, a drag gizmo that re-solves where you leave it.
+
+Robot-agnostic like the rest-pose explorer: everything about the arm comes through a `PickSource` (`looks`, `load`, `solve`,
+`retarget`, `reach`), which lives with the arm. bam_fb_v2's is bam_ws `src/dev/bam_rack_twin/bam_rack_twin/pick_ik.py`
+(launcher `src/dev/bam_rack_twin/scripts/pick-ik-debugger`). `tests/test_pick_viewer.py` drives it with a fake source.
+
 ### Solve for the best pose of a use case
 
 Zach's four cases (*"you have a robot arm ... define a workspace where you want to do picking and then
