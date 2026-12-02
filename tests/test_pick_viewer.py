@@ -39,7 +39,8 @@ class FakeSource:
                      for i, o in enumerate(("bottle", "cap")) for r in range(2)]
         return PickScene(title=look, parts=[("l1", *cube), ("hand", *cube)], rest_poses={"l1": np.eye(4), "hand": np.eye(4)},
                          proposals=proposals, surface=np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float), count_md="N = 3",
-                         toggles=(("Hand offset", True, "the hand's length"),))
+                         toggles=(("Hand offset", True, "the hand's length"),),
+                         branch_axes=(("elbow", (("working", True), ("reflected", False))),))
 
     def solve(self, look, proposal, opening_mm, raw=False, options=None):
         self.calls.append((proposal.key, round(opening_mm, 1), raw))
@@ -47,7 +48,8 @@ class FakeSource:
         mk = lambda ok, why: Check(name="reach", ok=ok, why=why, title="Five-bar reaches", hint="what it tests", kind="solver")  # noqa: E731
         return [PickSolution(label=f"{proposal.key} sol {k}", checks=(mk(k == 0, "" if k == 0 else "8 mm out"),),
                              part_poses={"l1": _T(k), "hand": _T(k)}, reached=k != 2, bad_parts=("l1",) if k else (),
-                             markers=(("grasp point", np.zeros(3), (255, 255, 255)), ("mount", np.ones(3) * 0.1, (240, 140, 40))))
+                             frames=(("grasp pose", np.eye(4)), ("mount", _T(0.1))),
+                             branch={"elbow": "working" if k != 1 else "reflected"})
                 for k in range(3)]
 
     def retarget(self, look, proposal, opening_mm, target=None):
@@ -81,12 +83,26 @@ def test_click_solves_that_grasp(viewer):
 
 
 def test_step_and_red_parts(viewer):
+    assert viewer._shown == [0, 2]  # the elbow mask: "reflected" (solution 1) unticked by default
     viewer.step(1)
-    assert viewer.index == 1 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
-    viewer.step(1)
+    assert viewer.index == 2 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
+    grey, red = viewer._part_handles["l1"]
+    assert red.visible and not grey.visible
     viewer.step(1)
     assert viewer.index == 0
-    assert len(viewer._check_handles) == 1
+    viewer._masks["elbow"]["reflected"].value = True
+    viewer._refresh_shown()
+    assert viewer._shown == [0, 1, 2]
+    viewer.step(1)
+    assert viewer.index == 1
+    assert "color:#d62828" in viewer.h_checks.content  # the failed check's row is red
+
+
+def test_opening_re_solves_live(viewer):
+    n = len(viewer.source.calls)
+    viewer.h_open.value = 41.0
+    viewer.wait_idle(30)
+    assert len(viewer.source.calls) > n and viewer.source.calls[-1][1] == 41.0  # no Re-solve button: the slider solves
 
 
 def test_raw_toggle_asks_for_raw(viewer):
@@ -109,4 +125,4 @@ def test_toggles_reach_the_source_and_markers_are_drawn(viewer):
     viewer._toggles["Hand offset"].value = False
     viewer._solve_selected(wait=True)
     assert viewer.source.options == {"Hand offset": False}
-    assert len(viewer._marker_handles) == 3  # two spheres (each with its label) and the path between them
+    assert len(viewer._marker_handles) == 2  # two 6-DOF frames, each with its label

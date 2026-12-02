@@ -78,8 +78,10 @@ class PickSolution:
     joints_deg: dict[str, float] = field(default_factory=dict)
     note: str = ""
     preferred: bool = False  # the branch the arm's planner itself uses
-    # points that explain where the IK was asked to go: (label, xyz world, rgb) - e.g. the grasp point and the offsets applied to it
-    markers: tuple[tuple[str, np.ndarray, tuple[int, int, int]], ...] = ()
+    # 6-DOF poses that explain where the IK was asked to go: (label, 4x4 world) - e.g. the grasp pose and the mounts its offsets give
+    frames: tuple[tuple[str, np.ndarray], ...] = ()
+    # the branch this solution is, per axis of PickScene.branch_axes (axis -> option), for the stepper's masks
+    branch: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -146,6 +148,9 @@ class PickScene:
     info_md: str = ""
     # the source's own switches on what the IK is asked (name, default, tooltip): passed to solve() as ``options``
     toggles: tuple[tuple[str, bool, str], ...] = ()
+    # the IK's branch axes, as the stepper's masks: (axis, ((option, shown by default), ...)) - a solution is listed when its option on
+    # every axis is ticked (Zach, 2026-12-01: "3 lines each line with 2 check boxes. It matches basically like the Ik picker")
+    branch_axes: tuple[tuple[str, tuple[tuple[str, bool], ...]], ...] = ()
 
 
 class PickSource(Protocol):
@@ -173,11 +178,34 @@ def _wxyz(R: np.ndarray) -> np.ndarray:
     return xyzw_to_wxyz(quat_from_matrix(np.asarray(R, float)))
 
 
-def solution_choices(solutions: Sequence[PickSolution]) -> tuple[str, ...]:
-    """The Solution dropdown's options: '3/16 ✓ ...' - unique, in order."""
+def solution_choices(solutions: Sequence[PickSolution], shown: Sequence[int] | None = None) -> tuple[str, ...]:
+    """The Solution dropdown's options for the ``shown`` indices (default: all): '3/8 ✓ ...' - unique, in order."""
 
     n = len(solutions)
-    return tuple(f"{k + 1}/{n} {'✓' if s.ok else ('✗' if s.reached else '✗ unreached')} {s.label}" for k, s in enumerate(solutions))
+    shown = range(n) if shown is None else shown
+    return tuple(f"{k + 1}/{n} {'✓' if solutions[k].ok else ('✗' if solutions[k].reached else '✗ unreached')} {solutions[k].label}"
+                 for k in shown)
+
+
+def masked(solutions: Sequence[PickSolution], masks: dict[str, set[str]]) -> list[int]:
+    """The indices of ``solutions`` whose option on every masked axis is ticked (an axis a solution does not name never hides it)."""
+
+    return [k for k, s in enumerate(solutions) if all(axis not in s.branch or s.branch[axis] in ticked for axis, ticked in masks.items())]
+
+
+def checks_html(s: PickSolution) -> str:
+    """The checks as one table: failed rows red (name and value), each row's tooltip the check's hint (Zach: "Please color the failed
+    things here red")."""
+
+    rows = []
+    for c in s.checks:
+        colour = "color:#d62828;font-weight:600;" if c.ok is False else ("opacity:0.7;" if c.ok is None else "")
+        hint = html.escape(c.hint + (f" [{c.kind}]" if c.kind else ""), quote=True)
+        value = html.escape(c.why or ("ok" if c.ok else "not judged"))
+        rows.append(f'<tr title="{hint}" style="{colour}"><td style="padding:2px 6px 2px 0;white-space:nowrap;vertical-align:top">{c.mark} '
+                    f'{html.escape(c.title or c.name)}</td><td style="padding:2px 0;word-break:break-word">{value}</td></tr>')
+    return ('<table style="width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed">'
+            '<colgroup><col style="width:42%"><col></colgroup>' + "".join(rows) + "</table>")
 
 
 def proposal_choices(proposals: Sequence[GraspProposal]) -> tuple[str, ...]:
@@ -195,6 +223,31 @@ def checks_markdown(s: PickSolution) -> str:
     for c in s.checks:
         rows.append(f"| {c.mark} | {html.escape(c.title or c.name)} | {html.escape(c.why or ('ok' if c.ok else ''))} |")
     return "\n".join(rows)
+
+
+def smooth_part(vertices, faces, colour, crease_deg: float = 35.0):
+    """A part as a smooth-shaded trimesh (vertex normals averaged across faces meeting under ``crease_deg``, hard edges kept), or None
+    without trimesh. WHY: a CAD mesh's per-face normals show every triangle; this is the look of viser's own URDF / mesh view."""
+
+    try:
+        import trimesh
+    except ImportError:
+        return None
+    mesh = trimesh.Trimesh(np.asarray(vertices, float), np.asarray(faces, np.int64), process=True)
+    try:
+        trimesh.repair.fix_normals(mesh)  # consistent winding, so the averaged normals do not cancel (needs networkx)
+    except Exception:  # noqa: BLE001 - shading is cosmetic: smooth what we have
+        pass
+    try:
+        if hasattr(trimesh.graph, "smooth_shade"):  # trimesh 5; 4.x names it Trimesh.smoothed
+            mesh = trimesh.graph.smooth_shade(mesh, angle=np.radians(crease_deg))
+        else:
+            mesh = mesh.smoothed(angle=np.radians(crease_deg))
+    except Exception:  # noqa: BLE001 - shading is cosmetic: the unsmoothed mesh still draws
+        pass
+    material = trimesh.visual.material.PBRMaterial(baseColorFactor=[*map(int, colour), 255], metallicFactor=0.1, roughnessFactor=0.65)
+    mesh.visual = trimesh.visual.TextureVisuals(material=material)
+    return mesh
 
 
 # ====================================================================== the viewer
@@ -258,9 +311,8 @@ class PickViewer:
             self.h_grasp.on_update(lambda _: self._grasp_from_dropdown())
             self.h_open = g.add_slider("Opening (mm)", min=20.0, max=70.0, step=0.1, initial_value=50.0,
                                        hint="The claw's gap at the tips; the planner's own opening walk narrows it when a grasp is refused")
+            # WHY no Re-solve button (Zach, 2026-12-01: "just resolve live as it goes (the IK is super fast)"): every change re-solves
             self.h_open.on_update(lambda _: self._opening_moved())
-            self.h_resolve = g.add_button("Re-solve", hint="Solve the selected grasp again at this opening (the arm's own IK, live)")
-            self.h_resolve.on_click(lambda _: self._solve_selected())
             self.h_raw = g.add_checkbox("Raw (unsnapped)", False,
                                         hint="Show the IK's own solutions, without the claw snap (the jaws turned 180° where the wrist is past its stops)")
             self.h_raw.on_update(lambda _: self._solve_selected())
@@ -269,20 +321,25 @@ class PickViewer:
             self.h_limits = g.add_markdown("")
             self.h_toggle_folder = g.add_folder("What the IK is asked")
         self._toggles: dict[str, Any] = {}
+        self._masks: dict[str, dict[str, Any]] = {}
+        self._shown: list[int] = []
         self._marker_handles: list = []
         self._draw_lock = threading.RLock()
         self._solve_seq = 0
         with g.add_folder("Solutions"):
             self.h_count = g.add_markdown("")
+            self.h_mask_folder = g.add_folder("Show branches")
             self.h_solution = g.add_dropdown("Solution", ("(none)",))
             self.h_solution.on_update(lambda _: self._solution_from_dropdown())
             prev_next = g.add_button_group("Step", ("◀ Prev", "Next ▶"))
             prev_next.on_click(lambda e: self.step(-1 if e.target.value.startswith("◀") else 1))
             self.h_verdict = g.add_markdown("")
-            self.h_checks = g.add_folder("Checks (hover a name for what it tests)")
+            self.h_checks_title = g.add_markdown("**Checks** · hover a row for what it tests; failed rows red")
+            self.h_checks = g.add_html("")
         with g.add_folder("Reach map"):
-            self.h_reach_show = g.add_checkbox("Show reach map", True, hint="Where on the belt a grasp is reachable at all, coloured by margin")
-            self.h_reach_show.on_update(lambda _: self._draw_reach())
+            # WHY off by default (Zach, 2026-12-01: "by default reach map should be off"); computed the first time it is switched on
+            self.h_reach_show = g.add_checkbox("Show reach map", False, hint="Where on the belt a grasp is reachable at all, coloured by margin")
+            self.h_reach_show.on_update(lambda _: self._reach_toggled())
             self.h_reach_btn = g.add_button("Compute at this opening", hint="Recompute the reach map at the slider's opening (background)")
             self.h_reach_btn.on_click(lambda _: self._start_reach())
             self.h_reach_md = g.add_markdown("")
@@ -291,8 +348,12 @@ class PickViewer:
             self.h_cloud.on_update(lambda _: self._set_visible("cloud", self.h_cloud.value))
             self.h_keep = g.add_checkbox("Keep-out boxes", True)
             self.h_keep.on_update(lambda _: self._set_visible("keepout", self.h_keep.value))
-            self.h_arm_opacity = g.add_slider("Arm opacity", min=0.2, max=1.0, step=0.05, initial_value=1.0)
-            self.h_arm_opacity.on_update(lambda _: self._draw_solution())
+            self.h_belt = g.add_checkbox("Belt plane", True)
+            self.h_belt.on_update(lambda _: self._set_visible("surface", self.h_belt.value))
+            self.h_band = g.add_checkbox("Bands", True, hint="The source's labelled regions on the belt (e.g. where held picks were)")
+            self.h_band.on_update(lambda _: self._set_visible("band", self.h_band.value))
+            self.h_frames = g.add_checkbox("Pose frames", True, hint="The grasp pose and the mounts its offsets give, as 6-DOF axes")
+            self.h_frames.on_update(lambda _: self._draw_solution())
 
     def _status(self, text: str) -> None:
         self.h_status.content = text
@@ -340,6 +401,7 @@ class PickViewer:
             self.h_info.content = scene.info_md
             self.h_limits.content = scene.limits_md
             self._build_toggles(scene)
+            self._build_masks(scene)
             self._draw_scene()
             self._draw_proposals()
             # the first object's top grasp: the source lists the look's own target first (what the run tried to pick)
@@ -347,7 +409,8 @@ class PickViewer:
             if top is not None:
                 self.select(top, wait=True)
             self._status(f"**{html.escape(look)}** · {len(self.proposals)} grasp proposals · click a claw")
-            self._reach_job(look, float(self.h_open.value), generation)
+            if self.h_reach_show.value:
+                self._reach_job(look, float(self.h_open.value), generation)
 
         thread = self._run("load", load)
         if wait:
@@ -356,11 +419,40 @@ class PickViewer:
     def _build_toggles(self, scene: PickScene) -> None:
         for name in list(self._toggles):
             self._toggles.pop(name).remove()
+        self.h_toggle_folder.visible = bool(scene.toggles)  # an empty folder says nothing
         with self.h_toggle_folder:
             for name, default, hint in scene.toggles:
                 handle = self.server.gui.add_checkbox(name, bool(default), hint=hint or None)
                 handle.on_update(lambda _: self._solve_selected())
                 self._toggles[name] = handle
+
+    def _build_masks(self, scene: PickScene) -> None:
+        for boxes in self._masks.values():
+            for handle in boxes.values():
+                handle.remove()
+        self._masks = {}
+        with self.h_mask_folder:
+            for axis, options in scene.branch_axes:
+                self._masks[axis] = {}
+                for option, default in options:
+                    handle = self.server.gui.add_checkbox(f"{axis}: {option}", bool(default))
+                    handle.on_update(lambda _: self._refresh_shown())
+                    self._masks[axis][option] = handle
+
+    def masks(self) -> dict[str, set[str]]:
+        return {axis: {option for option, h in boxes.items() if h.value} for axis, boxes in self._masks.items()}
+
+    def _refresh_shown(self, keep: bool = True) -> None:
+        with self.lock:
+            self._shown = masked(self.solutions, self.masks())
+            if self._shown and (not keep or self.index not in self._shown):
+                self.index = next((k for k in self._shown if self.solutions[k].ok), self._shown[0])
+        self._syncing = True
+        try:
+            self.h_solution.options = solution_choices(self.solutions, self._shown) or ("(none shown: tick a branch)",)
+        finally:
+            self._syncing = False
+        self._draw_solution()
 
     def options(self) -> dict:
         return {name: bool(handle.value) for name, handle in self._toggles.items()}
@@ -369,12 +461,14 @@ class PickViewer:
         s = self.server.scene
         sc = self.scene
         for name in list(self._part_handles):
-            self._part_handles.pop(name).remove()
+            for handle in self._part_handles.pop(name):
+                handle.remove()
         self._part_colour.clear()
         if sc.surface is not None and len(sc.surface) >= 3:
             poly = np.asarray(sc.surface, float)
             faces = np.array([(0, k, k + 1) for k in range(1, len(poly) - 1)], np.uint32)
-            s.add_mesh_simple("/scene/surface", poly.astype(np.float32), faces, color=BELT, opacity=0.55, side="double")
+            self._layers["surface"] = [s.add_mesh_simple("/scene/surface", poly.astype(np.float32), faces, color=BELT, opacity=0.55,
+                                                         side="double", visible=self.h_belt.value)]
         if sc.cloud_xyz is not None and len(sc.cloud_xyz):
             colors = sc.cloud_rgb if sc.cloud_rgb is not None else np.tile(np.array(MUTED, np.uint8), (len(sc.cloud_xyz), 1))
             self._layers["cloud"] = [s.add_point_cloud("/scene/cloud", np.asarray(sc.cloud_xyz, np.float32), np.asarray(colors, np.uint8),
@@ -384,15 +478,17 @@ class PickViewer:
             self._layers["keepout"].append(s.add_box(f"/scene/keepout_{k}", color=KEEP_OUT, dimensions=tuple(map(float, box.size)),
                                                      position=tuple(map(float, box.center)), wxyz=tuple(map(float, box.wxyz)), opacity=0.22,
                                                      visible=self.h_keep.value))
+        self._layers["band"] = []
         for k, (label, line) in enumerate(sc.bands):
             pts = np.asarray(line, np.float32)
             seg = np.stack([pts, np.roll(pts, -1, axis=0)], axis=1)
-            s.add_line_segments(f"/scene/band_{k}", seg, np.array(BAND, np.uint8), thickness=0.0025)
-            s.add_label(f"/scene/band_{k}/label", label, position=tuple(map(float, pts[0])))
+            handle = s.add_line_segments(f"/scene/band_{k}", seg, np.array(BAND, np.uint8), thickness=0.0025, visible=self.h_band.value)
+            s.add_label(f"/scene/band_{k}/label", label, position=tuple(map(float, pts[0])))  # the line's child: hides with it
+            self._layers["band"].append(handle)
         for name, verts, faces in sc.parts:
-            self._part_handles[name] = s.add_mesh_simple(f"/arm/{name}", np.asarray(verts, np.float32), np.asarray(faces, np.uint32),
-                                                         color=ARM, side="double")
-            self._part_colour[name] = ARM
+            # WHY two smooth-shaded copies, grey and red (Zach, 2026-12-01: "I don't like seeing like the triangles please just use the
+            # normal pretty view"): a GLB with crease-aware vertex normals (smooth_part), and a failing link only swaps which copy shows
+            self._part_handles[name] = (self._add_part(f"/arm/{name}", verts, faces, ARM), self._add_part(f"/arm_bad/{name}", verts, faces, PROBLEM))
         self._pose_parts(sc.rest_poses, set(), dim=True)
         if self.viewer is not None and sc.surface is not None:
             lo, hi = np.min(sc.surface, axis=0), np.max(sc.surface, axis=0)
@@ -402,6 +498,13 @@ class PickViewer:
                 self.viewer.camera.home()
             except Exception:  # noqa: BLE001 - camera framing is cosmetic
                 pass
+
+    def _add_part(self, name: str, verts, faces, colour):
+        mesh = smooth_part(verts, faces, colour)
+        if mesh is None:  # no trimesh: the plain mesh, shaded by the viewer
+            return self.server.scene.add_mesh_simple(name, np.asarray(verts, np.float32), np.asarray(faces, np.uint32), color=colour,
+                                                     side="double", visible=False)
+        return self.server.scene.add_mesh_trimesh(name, mesh, visible=False)
 
     def _set_visible(self, layer: str, visible: bool) -> None:
         for handle in self._layers.get(layer, []):
@@ -486,7 +589,7 @@ class PickViewer:
         with self.lock:
             self.selected = p
         self._draw_proposals()
-        self.h_verdict.content = "*opening changed: press **Re-solve***"
+        self._solve_selected()  # live (the newest solve's answer is the one shown)
 
     def _solve_selected(self, wait: bool = False) -> None:
         if self.selected is None:
@@ -509,28 +612,30 @@ class PickViewer:
         with self.lock:
             if seq != self._solve_seq:
                 return  # a newer solve started meanwhile: its answer is the one to show
+            previous = self.solutions[self.index].label if self.solutions and self.index < len(self.solutions) else None
             self.solutions = list(solutions)
-            first = next((k for k, s in enumerate(self.solutions) if s.ok), None)
+            shown = masked(self.solutions, self.masks()) or list(range(len(self.solutions)))
+            same = next((k for k in shown if self.solutions[k].label == previous), None)  # a live re-solve keeps the branch on screen
+            first = next((k for k in shown if self.solutions[k].ok), None)
             if first is None:
-                first = next((k for k, s in enumerate(self.solutions) if s.preferred), 0)
-            self.index = first
+                first = next((k for k in shown if self.solutions[k].preferred), shown[0] if shown else 0)
+            self.index = same if same is not None else first
         ok = sum(s.ok for s in self.solutions)
         self.h_count.content = (f"**{ok} of {len(self.solutions)}** solutions pass every check "
                                 f"({1e3 * (time.monotonic() - t0):.0f} ms)  \n{self.scene.count_md if self.scene else ''}")
-        self._syncing = True
-        try:
-            self.h_solution.options = solution_choices(self.solutions) or ("(none)",)
-        finally:
-            self._syncing = False
-        self._draw_solution()
+        self._refresh_shown()
         self._status(f"{html.escape(proposal.object_id)} #{proposal.rank + 1} · {ok}/{len(self.solutions)} pass · "
                      f"{opening:.1f} mm")
 
     # ================================================================== solutions
     def step(self, delta: int) -> None:
-        if not self.solutions:
+        """Prev / Next through the SHOWN solutions (the branch masks)."""
+
+        shown = self._shown or list(range(len(self.solutions)))
+        if not shown:
             return
-        self.show(self.index + delta)
+        at = shown.index(self.index) if self.index in shown else -1 if delta > 0 else 0
+        self.show(shown[(at + delta) % len(shown)])
 
     def show(self, index: int) -> None:
         with self.lock:
@@ -540,9 +645,9 @@ class PickViewer:
     def _solution_from_dropdown(self) -> None:
         if self._syncing:
             return
-        options = solution_choices(self.solutions)
+        options = solution_choices(self.solutions, self._shown)
         if self.h_solution.value in options:
-            k = options.index(self.h_solution.value)
+            k = self._shown[options.index(self.h_solution.value)]
             if k != self.index:
                 self.show(k)
 
@@ -555,13 +660,14 @@ class PickViewer:
         if not self.solutions:
             return
         s = self.solutions[self.index]
-        options = solution_choices(self.solutions)
-        if self.h_solution.value != options[self.index]:
-            self._syncing = True
-            try:
-                self.h_solution.value = options[self.index]
-            finally:
-                self._syncing = False
+        if self.index in self._shown:
+            label = solution_choices(self.solutions, [self.index])[0]
+            if self.h_solution.value != label:
+                self._syncing = True
+                try:
+                    self.h_solution.value = label
+                finally:
+                    self._syncing = False
         if s.part_poses:
             self._pose_parts(s.part_poses, set(s.bad_parts))
         self._draw_markers(s)
@@ -574,50 +680,39 @@ class PickViewer:
         joints = " · ".join(f"{k} {v:+.1f}°" for k, v in s.joints_deg.items())
         self.h_verdict.content = f"{verdict}  \n{html.escape(s.label)}" + (f"  \n`{joints}`" if joints else "") + \
             ("  \n*the planner's own branch*" if s.preferred else "")
-        for h in self._check_handles:
-            h.remove()
-        self._check_handles = []
-        with self.h_checks:
-            for c in s.checks:
-                hint = c.hint + (f" [{c.kind}]" if c.kind else "")
-                self._check_handles.append(self.server.gui.add_text(f"{c.mark} {c.title or c.name}", c.why or ("ok" if c.ok else "not judged"),
-                                                                    disabled=True, hint=hint or None))
+        self.h_checks.content = checks_html(s)
+        self._check_handles = [self.h_checks]
 
     def _draw_markers(self, s: PickSolution) -> None:
+        """The solution's 6-DOF frames (Zach: "use transforms that show the 6 dof pose of these different things ... a key thing is the
+        grasp pose"): RGB axes = x, y, z, each labelled; the first (the grasp pose) drawn larger."""
+
         for h in self._marker_handles:
             h.remove()
         self._marker_handles = []
-        for k, (label, xyz, rgb) in enumerate(s.markers):
-            position = tuple(map(float, np.asarray(xyz, float)))
-            self._marker_handles.append(self.server.scene.add_icosphere(f"/markers/{k}", radius=0.0045, color=tuple(rgb), position=position))
-            # the label is the sphere's child: removing the sphere removes it
-            self.server.scene.add_label(f"/markers/{k}/label", label, position=(0.0, 0.0, 0.012 + 0.012 * k))
-        if s.markers:
-            pts = np.array([np.asarray(xyz, float) for _, xyz, _ in s.markers], np.float32)
-            seg = np.stack([pts[:-1], pts[1:]], axis=1)
-            if len(seg):
-                self._marker_handles.append(self.server.scene.add_line_segments("/markers/path", seg, np.array((240, 170, 0), np.uint8),
-                                                                                thickness=0.0012))
+        if not self.h_frames.value:
+            return
+        for k, (label, T) in enumerate(s.frames):
+            T = np.asarray(T, float)
+            handle = self.server.scene.add_frame(f"/frames/{k}", axes_length=0.08 if k == 0 else 0.06, axes_radius=0.003 if k == 0 else 0.002,
+                                                 origin_radius=0.005 if k == 0 else 0.0035, position=tuple(map(float, T[:3, 3])),
+                                                 wxyz=tuple(map(float, _wxyz(T[:3, :3]))))
+            # the label on the frame's own x axis tip, staggered: the two mounts sit ~20 mm apart and their labels overlapped
+            self.server.scene.add_label(f"/frames/{k}/label", label, position=(0.03 + 0.025 * k, 0.0, 0.0))  # a child: goes with it
+            self._marker_handles.append(handle)
 
     def _pose_parts(self, poses: dict[str, np.ndarray], bad: set[str], dim: bool = False) -> None:
-        opacity = float(self.h_arm_opacity.value)
-        for name, handle in list(self._part_handles.items()):
+        for name, (grey, red) in list(self._part_handles.items()):
             T = poses.get(name)
             if T is None:
-                handle.visible = False
+                grey.visible = red.visible = False
                 continue
-            colour = PROBLEM if name in bad else ARM
-            if self._part_colour.get(name) != colour or abs(getattr(handle, "opacity", 1.0) or 1.0) != opacity:
-                verts, faces = next((v, f) for n, v, f in self.scene.parts if n == name)
-                handle.remove()
-                handle = self.server.scene.add_mesh_simple(f"/arm/{name}", np.asarray(verts, np.float32), np.asarray(faces, np.uint32),
-                                                           color=colour, side="double", opacity=None if opacity >= 0.999 else opacity)
-                self._part_handles[name] = handle
-                self._part_colour[name] = colour
             T = np.asarray(T, float)
-            handle.position = tuple(map(float, T[:3, 3]))
-            handle.wxyz = tuple(map(float, _wxyz(T[:3, :3])))
-            handle.visible = True
+            position, wxyz = tuple(map(float, T[:3, 3])), tuple(map(float, _wxyz(T[:3, :3])))
+            for handle in (grey, red):
+                handle.position, handle.wxyz = position, wxyz
+            grey.visible, red.visible = name not in bad, name in bad
+            self._part_colour[name] = PROBLEM if name in bad else ARM
 
     # ================================================================== gizmo
     def _toggle_gizmo(self) -> None:
@@ -671,6 +766,12 @@ class PickViewer:
             self._draw_reach()
 
         self._run("reach", job)
+
+    def _reach_toggled(self) -> None:
+        if self.h_reach_show.value and self.reach_slice is None and self.look is not None:
+            self._start_reach()
+        else:
+            self._draw_reach()
 
     def _start_reach(self) -> None:
         if self.look is not None:
