@@ -154,9 +154,11 @@ class PickScene:
     # "3 lines each line with 2 check boxes. It matches basically like the Ik picker"). ``locked``: the boxes are shown greyed (the
     # five-bar's elbow: "the elbow is always fixed")
     branch_axes: tuple = ()
-    # the IK ORDER PREFERENCE the source sorts solutions by: (({key: words}), (default key order)) - the panel's editor sends
-    # solve(preference=[key, ...]) (Zach, 2026-12-02: "the robot arm, can basically define a IK preference")
-    preference: tuple = ()
+    # the IK ORDER PREFERENCE the source sorts solutions by - {"branches": ((key, words), ...), "ranks": (1..N per branch), "note": str,
+    # "secondary": (name, default, tooltip) or absent}: the panel shows a number per branch and sends solve(preference={"ranks": {key:
+    # rank}, "secondary": bool}) (Zach, 2026-12-02: "explicitly rank all of the solutions ... the robot arm, can basically define a IK
+    # preference")
+    preference: object = ()
 
 
 class PickSource(Protocol):
@@ -165,7 +167,7 @@ class PickSource(Protocol):
     def load(self, look: str, progress: Callable[[str], None]) -> PickScene: ...
 
     def solve(self, look: str, proposal: GraspProposal, opening_mm: float, raw: bool = False,
-              options: dict | None = None, mask: dict | None = None, preference: list | None = None) -> list[PickSolution]:
+              options: dict | None = None, mask: dict | None = None, preference: dict | None = None) -> list[PickSolution]:
         """Every IK solution of ``proposal`` (``raw``: without the source's own post-processing, e.g. a claw snap; ``options``: the
         scene's ``toggles`` by name, when it has any; ``mask``: the ticked branch options per axis, when the scene has branch_axes)."""
         ...
@@ -367,6 +369,9 @@ class PickViewer:
             self.h_frames.on_update(lambda _: self._draw_solution())
         self.h_pref_folder = g.add_folder("IK order preference")
         self._pref_handles: list = []
+        self._pref_numbers: dict = {}
+        self._pref_order: list = []
+        self._pref_secondary = None
 
     def _status(self, text: str) -> None:
         self.h_status.content = text
@@ -487,32 +492,57 @@ class PickViewer:
         self._draw_solution()
 
     def _build_preference(self, scene: PickScene) -> None:
+        """The IK order preference editor: one number per IK branch, its rank 1..N (Zach, 2026-12-02: "explicitly rank all of the
+        solutions ... assign 8 numbers 1 - 8"). Setting a branch to rank r moves it there and shifts the rest; the source re-sorts."""
+
         for h in self._pref_handles:
             h.remove()
-        self._pref_handles = []
-        if not scene.preference:
+        self._pref_handles, self._pref_numbers, self._pref_secondary = [], {}, None
+        spec = dict(scene.preference) if scene.preference else {}
+        if not spec.get("branches"):
             self.h_pref_folder.visible = False
             return
-        words, default = scene.preference
-        self._pref_words = dict(words)
-        choices = ("(none)",) + tuple(self._pref_words.values())
+        self._pref_order = [key for key, _ in sorted(zip((k for k, _ in spec["branches"]), spec["ranks"]), key=lambda kr: kr[1])]
+        labels = dict(spec["branches"])
+        n = len(self._pref_order)
         self.h_pref_folder.visible = True
         with self.h_pref_folder:
-            self._pref_handles.append(self.server.gui.add_markdown(
-                "Solutions are listed in this order; the first that passes is shown. The arm's default is set for you."))
-            for k in range(len(self._pref_words)):
-                key = default[k] if k < len(default) else None
-                handle = self.server.gui.add_dropdown(f"{k + 1}.", choices, initial_value=self._pref_words.get(key, "(none)"))
-                handle.on_update(lambda _: self._solve_selected())
+            self._pref_handles.append(self.server.gui.add_markdown(spec.get("note", "Rank 1 is tried first. The arm sets the default.")))
+            for key, _ in spec["branches"]:
+                handle = self.server.gui.add_number(labels[key], initial_value=self._pref_order.index(key) + 1, min=1, max=n, step=1)
+                handle.on_update(lambda _, k=key: self._rank_changed(k))
+                self._pref_numbers[key] = handle
                 self._pref_handles.append(handle)
+            secondary = spec.get("secondary")
+            if secondary:
+                name, default, hint = secondary
+                self._pref_secondary = self.server.gui.add_checkbox(name, bool(default), hint=hint or None)
+                self._pref_secondary.on_update(lambda _: self._solve_selected())
+                self._pref_handles.append(self._pref_secondary)
 
-    def preference(self) -> list:
-        by_words = {w: k for k, w in self._pref_words.items()}
-        out = []
-        for h in self._pref_handles[1:]:
-            key = by_words.get(h.value)
-            if key is not None and key not in out:
-                out.append(key)
+    def _rank_changed(self, key: str) -> None:
+        if self._syncing:
+            return
+        n = len(self._pref_order)
+        rank = max(1, min(n, int(round(float(self._pref_numbers[key].value)))))
+        order = [k for k in self._pref_order if k != key]
+        order.insert(rank - 1, key)
+        self._pref_order = order
+        self._syncing = True
+        try:
+            for k, handle in self._pref_numbers.items():
+                if int(handle.value) != order.index(k) + 1:
+                    handle.value = order.index(k) + 1
+        finally:
+            self._syncing = False
+        self._solve_selected()
+
+    def preference(self) -> dict:
+        """{"ranks": {branch key: rank}, "secondary": bool} - what the editor shows."""
+
+        out = {"ranks": {k: self._pref_order.index(k) + 1 for k in self._pref_order}}
+        if self._pref_secondary is not None:
+            out["secondary"] = bool(self._pref_secondary.value)
         return out
 
     def options(self) -> dict:

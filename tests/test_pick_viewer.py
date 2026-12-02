@@ -42,7 +42,8 @@ class FakeSource:
                          toggles=(("Hand offset", True, "the hand's length"),),
                          branch_axes=(("J1 root", (("normal", True), ("flipped", True))),
                                       ("elbow", (("working", True), ("reflected", False)), True)),
-                         preference=({"elbow": "elbow: working first", "w3": "|W3| nearest 0 first"}, ("elbow", "w3")))
+                         preference={"branches": (("working", "elbow: working"), ("reflected", "elbow: reflected")), "ranks": (1, 2),
+                                     "secondary": ("wrist by |W3|", True, "the pair's order by W3")})
 
     def solve(self, look, proposal, opening_mm, raw=False, options=None, mask=None, preference=None):
         self.calls.append((proposal.key, round(opening_mm, 1), raw))
@@ -155,13 +156,14 @@ def test_the_opening_is_debounced_and_the_preference_reaches_the_source(viewer):
     import time
 
     viewer.wait_idle(30)
-    assert viewer.source.preference == ["elbow", "w3"]  # the arm's default, as the editor shows it
+    assert viewer.source.preference == {"ranks": {"working": 1, "reflected": 2}, "secondary": True}  # the arm's table, as shown
     n = len(viewer.source.calls)
     for mm in (30.0, 31.0, 32.0, 33.0):  # a drag: four values inside the debounce window
         viewer.h_open.value = mm
     time.sleep(0.6)
     viewer.wait_idle(30)
     assert len(viewer.source.calls) - n == 1 and viewer.source.calls[-1][1] == 33.0  # one solve, at the value it rested on
-    viewer._pref_handles[1].value = "|W3| nearest 0 first"
+    viewer._pref_numbers["reflected"].value = 1  # Zach types 1 next to the reflected elbow
     viewer.wait_idle(30)
-    assert viewer.source.preference == ["w3"]
+    assert viewer.source.preference["ranks"] == {"reflected": 1, "working": 2}
+    assert viewer._pref_numbers["working"].value == 2  # the others shift
