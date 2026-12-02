@@ -49,23 +49,28 @@ def _wxyz(R: np.ndarray) -> tuple[float, float, float, float]:
 def _fmt(metric: str, value: float) -> str:
     if not np.isfinite(value):
         return "∞" if metric == "clearance" else "—"
-    return {"readiness": f"{value:.2f}", "torque": f"{value:.1f}"}.get(metric, f"{value:.0f}")
+    return {"readiness": f"{value:.2f}", "energy": f"{value:.1f}"}.get(metric, f"{value:.0f}")
 
 
 class ReadyViewer:
-    def __init__(self, arm, table: PoseTable, *, preset: str = "ready", host: str = "127.0.0.1", port: int = 0, title: str | None = None):
+    def __init__(self, arm, table: PoseTable, *, preset: str = "ready", host: str = "127.0.0.1", port: int = 0, title: str | None = None,
+                 pedestal: bool = True, item_targets=None, clearance: float = 0.05):
+        """`pedestal`: draw a post under the arm's base (a UR on a stand); `item_targets(zone_at_item_height, grid)` ->
+        (q (K, S, dof), valid (K, S)) the hovers the item labels are timed to (default: the arm's IK, tool down)."""
         self.arm, self.table, self.zone, self.camera = arm, table, table.zone, table.camera
+        self.pedestal = pedestal
+        self.item_targets = item_targets or (lambda z, grid: zone_configurations(arm, z, grid=grid))
         self.lock = threading.RLock()
         self.weights = dict(PRESETS[preset])
         self.item_height = self.zone.item_height
-        self.clearance = 0.05
+        self.clearance = clearance
         self.rank = 0
         self.scores: Scores | None = None
         self._muted = False
         self._item_ws = None  # (item height, K, S, dof, valid) cache for the item labels
         z = self.zone
         a, c = z.axes
-        self.R_zone = np.column_stack([c, a, [0.0, 0.0, 1.0]])  # x across, y along, z up
+        self.R_zone = np.column_stack([c, a, z.up])  # x across, y along, z the belt's normal
         centre = np.asarray(z.centre, float)
         half = 0.5 * np.array([z.width, z.length, 0.0])
         lo = np.minimum(centre - half, [-0.15, -0.15, z.floor_z])
@@ -94,10 +99,10 @@ class ReadyViewer:
     # ================================================================== scene
     def _build_scene(self):
         s, z = self.server.scene, self.zone
-        top = z.centre[2]
         s.add_box("/scene/belt", color=BELT, dimensions=(z.width, z.length + 0.3, 0.04), wxyz=_wxyz(self.R_zone),
-                  position=(z.centre[0], z.centre[1], top - 0.02))
-        s.add_box("/scene/pedestal", color=PEDESTAL, dimensions=(0.16, 0.16, 0.7), position=(0.0, 0.0, -0.35 - 0.001), opacity=0.8)
+                  position=tuple(map(float, np.asarray(z.centre) - 0.02 * z.up)))
+        if self.pedestal:
+            s.add_box("/scene/pedestal", color=PEDESTAL, dimensions=(0.16, 0.16, 0.7), position=(0.0, 0.0, -0.35 - 0.001), opacity=0.8)
         if self.camera is not None:
             cam = np.asarray(self.camera.position, float)
             look = np.asarray(self.camera.look, float) if self.camera.look is not None else np.asarray(z.centre) - cam
@@ -128,7 +133,7 @@ class ReadyViewer:
     def _build_gui(self):
         g = self.server.gui
         self.g_preset = g.add_dropdown("Preset", ("ready", "rest", "custom"), initial_value="ready",
-                                       hint="ready: near every item, clear of items and camera. rest: low holding torque first.")
+                                       hint="ready: near every item, clear of items and camera. rest: low holding energy first.")
         self.g_preset.on_update(lambda _e: self._on_preset())
         self.g_score = g.add_html("")
         with g.add_folder("Pose"):
@@ -368,7 +373,7 @@ class ReadyViewer:
             import dataclasses
 
             z = dataclasses.replace(self.zone, item_height=h)
-            ws_q, ws_ok = zone_configurations(self.arm, z, grid=ITEM_GRID)
+            ws_q, ws_ok = self.item_targets(z, ITEM_GRID)
             self._item_ws = (h, ws_q, ws_ok)
         _, ws_q, ws_ok = self._item_ws
         out = np.full(len(pts), np.nan)
@@ -385,11 +390,12 @@ class ReadyViewer:
         h = max(self.item_height, 0.004)
         pts = z.points(0.0, ITEM_GRID)
         hand = self.table.hand[i]
-        tops = pts + np.array([0.0, 0.0, h])
+        tops = pts + h * z.up
         dist = np.linalg.norm(tops - hand, axis=1)
         times = self._item_times(self.table.q[i], pts)
         for k, p in enumerate(pts):
-            s.add_box(f"/items/box_{k}", color=ITEM, dimensions=(0.05, 0.05, h), position=tuple(map(float, p + [0, 0, h / 2])))
+            s.add_box(f"/items/box_{k}", color=ITEM, dimensions=(0.05, 0.05, h), wxyz=_wxyz(self.R_zone),
+                      position=tuple(map(float, p + z.up * h / 2)))
             text = f"{1e3 * dist[k]:.0f} mm · {times[k]:.2f} s" if np.isfinite(times[k]) else f"{1e3 * dist[k]:.0f} mm · unreachable"
             s.add_label(f"/items/label_{k}", text, position=tuple(map(float, tops[k] + [0, 0, 0.02])), visible=bool(self.g_labels.value))
         self.item_values = {"distance_m": dist, "time_s": times}
@@ -428,9 +434,9 @@ class ReadyViewer:
             p = t.hand[i]
             rows.append(f"<tr><td>{r + 1}</td><td>{sc.total[i]:.3f}</td><td>{1e3 * p[0]:.0f}, {1e3 * p[1]:.0f}, {1e3 * p[2]:.0f}</td>"
                         f"<td>{_fmt('readiness', sc.raw['readiness'][i])} s</td><td>{100 * sc.raw['occlusion'][i]:.0f}%</td>"
-                        f"<td>{sc.raw['torque'][i]:.0f}</td></tr>")
+                        f"<td>{sc.raw['energy'][i]:.1f}</td></tr>")
         self.g_top.content = ("<table style='width:100%;font-size:12px'><tr style='opacity:.7'><td>#</td><td>score</td><td>hand mm</td>"
-                              "<td>ready</td><td>hidden</td><td>N·m</td></tr>" + "".join(rows) + "</table>")
+                              f"<td>ready</td><td>hidden</td><td>{sc.energy_unit}</td></tr>" + "".join(rows) + "</table>")
         fails = sc.failures()
         self.g_fail.content = "<div style='font-size:12px'>" + "<br>".join(f"{html.escape(k)}: {v}" for k, v in fails.items()) + "</div>"
 

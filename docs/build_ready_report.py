@@ -134,7 +134,7 @@ def pose_table(table, name, w):
     s = R.score(table, w)
     p = R.pick(table, s)
     rows = "".join(
-        f"<tr><td>{html.escape(R.LABELS[m])}</td><td class=n>{('∞' if not np.isfinite(v['value']) else (f'{v['value']:.2f}' if m == 'readiness' else f'{v['value']:.1f}' if m == 'torque' else f'{v['value']:.0f}'))} {v['unit']}</td>"
+        f"<tr><td>{html.escape(R.LABELS[m])}</td><td class=n>{('∞' if not np.isfinite(v['value']) else (f'{v['value']:.2f}' if m == 'readiness' else f'{v['value']:.1f}' if m == 'energy' else f'{v['value']:.0f}'))} {v['unit']}</td>"
         f"<td class=n>{v['cost']:.2f}</td><td class=n>×{v['weight']:g}</td><td class=n>−{v['penalty']:.3f}</td></tr>"
         for m, v in p.values.items())
     hand = 1e3 * p.tcp[:3, 3]
@@ -197,7 +197,7 @@ lower than the tallest item over the belt, an approximate self-collision test.</
 <tr><td>Near the items</td><td>mean straight-line distance from the hand to the item tops</td><td>1</td><td>0</td></tr>
 <tr><td>Clear of passing items</td><td>gap over the tallest item; free at ≥ the wanted gap (50 mm), fails under 0</td><td>2</td><td>1</td></tr>
 <tr><td>Out of the camera's view</td><td>fraction of the belt the arm hides from the camera (z-buffer, goals.occlusion)</td><td>2</td><td>1</td></tr>
-<tr><td>Low holding torque</td><td>root-sum-square static gravity torque (URDF masses), N·m</td><td>0.5</td><td>3</td></tr>
+<tr><td>Low holding energy</td><td>root-sum-square static gravity torque (URDF masses), N·m</td><td>0.5</td><td>3</td></tr>
 <tr><td>Tool pointing down</td><td>angle of the tool axis from straight down</td><td>1</td><td>0</td></tr></table>
 <div class=grid><div>{ready_html}</div><div>{rest_html}</div></div>
 

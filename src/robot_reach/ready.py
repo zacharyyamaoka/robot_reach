@@ -31,8 +31,9 @@ The metrics (``METRICS``; each a cost 0 best .. 1 worst):
   ``min_gap`` fails (it would hit a passing item); up to ``clearance`` (the wanted gap) the cost falls
   linearly to 0. Recomputed from ``item_height`` on every score: re-score when the items change.
 - ``occlusion``: the fraction of the zone the arm hides from the camera (`goals.occlusion`).
-- ``torque``: the root-sum-square static gravity torque, N·m (copper loss goes as torque², equal
-  motors assumed). Normalised min..max over the poses that pass.
+- ``energy``: holding power, W, from the caller's `hold` model (copper loss per motor, a fitted
+  comp); without one, the root-sum-square static gravity torque, N·m (copper loss goes as torque²,
+  equal motors assumed). Normalised min..max over the poses that pass.
 - ``aim``: the angle between the tool's approach axis (+z) and straight down, /180°: ready to grasp
   top-down.
 
@@ -49,7 +50,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -58,30 +59,32 @@ import numpy as np
 from .codes import Code
 from .goals import Camera, drive_limits, occlusion_mask, potential, trapezoid_time
 
-METRICS = ("readiness", "reach", "clearance", "occlusion", "torque", "aim")
+METRICS = ("readiness", "reach", "clearance", "occlusion", "energy", "aim")
 LABELS = {
     "readiness": "Quick to every item",
     "reach": "Near the items",
     "clearance": "Clear of passing items",
     "occlusion": "Out of the camera's view",
-    "torque": "Low holding torque",
+    "energy": "Low holding energy",
     "aim": "Tool pointing down",
 }
-UNITS = {"readiness": "s", "reach": "mm", "clearance": "mm", "occlusion": "%", "torque": "N·m", "aim": "°"}
-READY = {"readiness": 3.0, "reach": 1.0, "clearance": 2.0, "occlusion": 2.0, "torque": 0.5, "aim": 1.0}
-REST = {"readiness": 0.0, "reach": 0.0, "clearance": 1.0, "occlusion": 1.0, "torque": 3.0, "aim": 0.0}
+UNITS = {"readiness": "s", "reach": "mm", "clearance": "mm", "occlusion": "%", "energy": "N·m", "aim": "°"}  # energy: "W" when the table has a power model
+READY = {"readiness": 3.0, "reach": 1.0, "clearance": 2.0, "occlusion": 2.0, "energy": 0.5, "aim": 1.0}
+REST = {"readiness": 0.0, "reach": 0.0, "clearance": 1.0, "occlusion": 1.0, "energy": 3.0, "aim": 0.0}
 PRESETS = {"ready": READY, "rest": REST}
-TABLE_SCHEMA = "robot_reach.ready/2"
+TABLE_SCHEMA = "robot_reach.ready/3"
 
 
 # =========================================================================== the scene
 @dataclass(frozen=True)
 class PickZone:
-    """Where items pass: a rectangle on a horizontal surface (a belt's top), in the arm frame, z up.
+    """Where items pass: a rectangle on a surface (a belt's top), in the arm frame, z up.
 
-    `centre` is the middle of the surface; `length` runs along `along` (the belt's travel), `width`
-    across it. `item_height` is the tallest item passing (change it and re-`score`). `floor` is the
-    lowest any arm point may go (default: the surface). `grid` points per side sample the zone."""
+    `centre` is the middle of the surface; `normal` its up direction (a measured belt is rarely level);
+    `length` runs along `along` (the belt's travel, projected into the surface), `width` across it.
+    `item_height` is the tallest item passing, measured along the normal (change it and re-`score`).
+    `floor` is the lowest z any arm point may reach (default: the zone's lowest corner). `grid` points per
+    side sample the zone."""
 
     centre: tuple[float, float, float]
     length: float
@@ -91,17 +94,27 @@ class PickZone:
     floor: float | None = None
     grid: int = 7
     name: str = "belt"
+    normal: tuple[float, float, float] = (0.0, 0.0, 1.0)
+
+    @property
+    def up(self) -> np.ndarray:
+        n = np.asarray(self.normal, float)
+        return n / np.linalg.norm(n)
 
     @property
     def axes(self) -> tuple[np.ndarray, np.ndarray]:
+        n = self.up
         a = np.asarray(self.along, float)
-        a = a - a[2] * np.array([0.0, 0.0, 1.0])
+        a = a - (a @ n) * n
         a /= np.linalg.norm(a)
-        return a, np.cross(np.array([0.0, 0.0, 1.0]), a)  # along, across
+        return a, np.cross(n, a)  # along, across
 
     @property
     def floor_z(self) -> float:
-        return float(self.centre[2] if self.floor is None else self.floor)
+        if self.floor is not None:
+            return float(self.floor)
+        corners = self.points(0.0, grid=2)
+        return float(corners[:, 2].min())
 
     def points(self, lift: float = 0.0, grid: int | None = None) -> np.ndarray:
         """(grid², 3) points over the zone, `lift` above its surface."""
@@ -109,13 +122,13 @@ class PickZone:
         a, c = self.axes
         s = np.linspace(-0.5, 0.5, n)
         L, W = np.meshgrid(s * self.length, s * self.width, indexing="ij")
-        return np.asarray(self.centre, float) + L.reshape(-1, 1) * a + W.reshape(-1, 1) * c + np.array([0.0, 0.0, lift])
+        return np.asarray(self.centre, float) + L.reshape(-1, 1) * a + W.reshape(-1, 1) * c + lift * self.up
 
     def local(self, points: np.ndarray) -> np.ndarray:
         """(..., 3) arm frame -> (..., 3) zone frame: (along, across, up from the surface)."""
         a, c = self.axes
         d = np.asarray(points, float) - np.asarray(self.centre, float)
-        return np.stack([d @ a, d @ c, d[..., 2]], -1)
+        return np.stack([d @ a, d @ c, d @ self.up], -1)
 
     def over(self, points: np.ndarray) -> np.ndarray:
         """(..., 3) -> (...,) bool: above the zone's footprint."""
@@ -141,7 +154,7 @@ def candidates(arm, zone: PickZone, *, joint_samples: int = 2000, hand_step: flo
         L = np.arange(-(zone.length / 2 + margin), zone.length / 2 + margin + 1e-9, hand_step)
         W = np.arange(-(zone.width / 2 + margin), zone.width / 2 + margin + 1e-9, hand_step)
         H = np.asarray(heights if heights is not None else np.arange(zone.item_height + 0.03, 0.601, hand_step), float)
-        P = np.array([np.asarray(zone.centre) + l * a + w * c + np.array([0, 0, h]) for l in L for w in W for h in H])
+        P = np.array([np.asarray(zone.centre) + l * a + w * c + h * zone.up for l in L for w in W for h in H])
         T = np.concatenate([tool_down(P, yaw) for yaw in yaws_deg])
         q, code = arm.inverse(T)
         good = code == Code.OK
@@ -164,7 +177,7 @@ class PoseTable:
     q (N, dof) rad; tcp (N, 4, 4); low_over (N,) lowest arm point over the zone's footprint, m above
     its surface (+inf when no part of the arm is over it); low (N,) lowest arm point, z m; occlusion
     (N,) fraction of the zone hidden from the camera; tau (N, dof) static gravity torque N·m; aim_deg
-    (N,); ready_s (N,) mean seconds to the zone's hover points; ok (N,) the use-case-free gates (FK, limits, self-collision); why (N,) the first failed one;
+    (N,); ready_s (N,) mean seconds to the zone's hover points; power_w (N,) holding W (NaN: no power model); ok (N,) the use-case-free gates (FK, limits, self-collision); why (N,) the first failed one;
     source (N,) "hand" | "joint"."""
 
     q: np.ndarray
@@ -175,6 +188,7 @@ class PoseTable:
     tau: np.ndarray
     aim_deg: np.ndarray
     ready_s: np.ndarray
+    power_w: np.ndarray
     ok: np.ndarray
     why: np.ndarray
     source: np.ndarray
@@ -191,13 +205,17 @@ class PoseTable:
     def hand(self) -> np.ndarray:
         return self.tcp[:, :3, 3]
 
+    @property
+    def energy_unit(self) -> str:
+        return "W" if np.isfinite(self.power_w).any() else "N·m"
+
     def save(self, path) -> Path:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         meta = {"schema": TABLE_SCHEMA, "zone": asdict(self.zone), "camera": None if self.camera is None else asdict(self.camera),
                 "joint_names": list(self.joint_names), "notes": list(self.notes), "seconds": self.seconds}
         np.savez_compressed(path, q=self.q, tcp=self.tcp, low_over=self.low_over, low=self.low, occlusion=self.occlusion, tau=self.tau,
-                            aim_deg=self.aim_deg, ready_s=self.ready_s, ok=self.ok, why=self.why.astype(str), source=self.source.astype(str),
+                            aim_deg=self.aim_deg, ready_s=self.ready_s, power_w=self.power_w, ok=self.ok, why=self.why.astype(str), source=self.source.astype(str),
                             meta=np.array(json.dumps(meta)))
         return path
 
@@ -211,7 +229,7 @@ class PoseTable:
             cam = meta["camera"]
             camera = None if cam is None else Camera(**{k: tuple(v) if isinstance(v, list) else v for k, v in cam.items()})
             return cls(q=z["q"], tcp=z["tcp"], low_over=z["low_over"], low=z["low"], occlusion=z["occlusion"], tau=z["tau"],
-                       aim_deg=z["aim_deg"], ready_s=z["ready_s"], ok=z["ok"], why=z["why"], source=z["source"], zone=zone, camera=camera,
+                       aim_deg=z["aim_deg"], ready_s=z["ready_s"], power_w=z["power_w"], ok=z["ok"], why=z["why"], source=z["source"], zone=zone, camera=camera,
                        joint_names=tuple(meta["joint_names"]), notes=tuple(meta["notes"]), seconds=float(meta["seconds"]))
 
 
@@ -308,9 +326,20 @@ def readiness_times(arm, Q: np.ndarray, targets: np.ndarray, valid: np.ndarray, 
 
 
 def measure(arm, zone: PickZone, camera: Camera | None, Q: np.ndarray, source: Sequence[str] | None = None, *, max_per_mesh: int | None = 80,
-            self_radius: float = 0.045, chunk: int = 256, progress=None) -> PoseTable:
+            self_radius: float | None = 0.045, targets: tuple[np.ndarray, np.ndarray] | None = None,
+            gates: Mapping[str, Callable[[np.ndarray], bool]] | None = None,
+            hold: Callable[[np.ndarray], tuple[float, np.ndarray]] | None = None, chunk: int = 256, progress=None) -> PoseTable:
     """Measure every candidate (module docstring step 1). `max_per_mesh` thins each mesh for the floor /
-    clearance test and the camera silhouette (None = every vertex)."""
+    clearance test and the camera silhouette (None = every vertex).
+
+    An arm brings its own pieces where the generic ones do not fit (a closed linkage, a measured comp):
+
+    - `self_radius`: the skeleton-tube self-collision test; None skips it (rely on `Arm.collision`).
+    - `targets`: (q (K, S, dof), valid (K, S)) the configurations readiness is timed to (an arm
+      without IK, or your planner's own hovers); default: the arm's IK to tool-down hovers over the zone.
+    - `gates`: {name: q -> passes}, the arm's own rules, run on every candidate that passed the rest.
+    - `hold`: q -> (holding W, tau (dof,) N·m), e.g. robot_reach.rest.holding over a RestStudy; the
+      energy metric is then that power, and |tau| over `Arm.torque_limits` fails."""
     import time
 
     t0 = time.perf_counter()
@@ -320,8 +349,10 @@ def measure(arm, zone: PickZone, camera: Camera | None, Q: np.ndarray, source: S
     T, code = arm.forward_codes(Q)
     ok = (code == Code.OK) & arm.within_limits(Q)
     why = np.where(code != Code.OK, "fk", np.where(~arm.within_limits(Q), "limits", ""))
-    sc = self_collision(arm, Q, self_radius)
-    why = np.where((why == "") & sc, "self-collision", why)
+    why = why.astype(object)  # WHY object: np.where makes a fixed-width string array and truncates longer gate names
+    if self_radius is not None:
+        sc = self_collision(arm, Q, self_radius)
+        why = np.where((why == "") & sc, "self-collision", why)
     if arm.collision is not None:
         c = np.asarray(arm.collision(Q))
         hit = c.astype(bool) if c.dtype == bool else c != Code.OK
@@ -338,24 +369,43 @@ def measure(arm, zone: PickZone, camera: Camera | None, Q: np.ndarray, source: S
         z = np.where(finite, S[..., 2], np.inf)
         low[sl] = z.min(axis=1)
         over = zone.over(S) & finite
-        low_over[sl] = np.where(over, z - zone.centre[2], np.inf).min(axis=1)
+        up = zone.local(np.where(finite[..., None], S, 0.0))[..., 2]
+        low_over[sl] = np.where(over, up, np.inf).min(axis=1)
         if camera is not None:
             for k in range(S.shape[0]):
                 if ok[start + k]:
                     occ[start + k] = float(np.mean(occlusion_mask(camera, region, S[k][finite[k]])))
         if progress:
             progress(f"measured {min(start + chunk, n)} / {n}")
-    tau = gravity_torque(arm, Q)
+    for name, gate in (gates or {}).items():
+        for i in np.flatnonzero(why == ""):
+            if not gate(Q[i]):
+                why[i] = name
+    power = np.full(n, np.nan)
+    if hold is not None:
+        tau = np.zeros_like(Q)
+        for i in np.flatnonzero(why == ""):
+            w, t = hold(Q[i])
+            power[i], tau[i] = float(w), np.asarray(t, float)
+        if arm.torque_limits is not None:
+            over = np.any(np.abs(tau) > np.asarray(arm.torque_limits, float), axis=1)
+            why = np.where((why == "") & over, "over a torque limit", why)
+    else:
+        tau = gravity_torque(arm, Q)
+    ok = why == ""
     aim = np.degrees(np.arccos(np.clip(-T[:, 2, 2], -1.0, 1.0)))  # tool +z vs world -z
-    ws_q, ws_ok = zone_configurations(arm, zone)
+    ws_q, ws_ok = targets if targets is not None else zone_configurations(arm, zone)
     ready_s, rnotes = readiness_times(arm, Q, ws_q, ws_ok)
     notes = [*rnotes, f"{n} candidates: {int((source == 'hand').sum())} from IK over the zone, {int((source == 'joint').sum())} joint samples",
-             f"self-collision: the skeleton as a {1e3 * self_radius:.0f} mm tube; points far apart along the arm may not meet (approximate)"
-             + ("" if arm.collision is None else " + the arm's own collision check"),
+             ("self-collision: the arm's own check only" if self_radius is None else
+              f"self-collision: the skeleton as a {1e3 * self_radius:.0f} mm tube; points far apart along the arm may not meet (approximate)"
+              + ("" if arm.collision is None else " + the arm's own collision check")),
+             *([f"the arm's own gates: {', '.join(gates)}"] if gates else []),
+             "energy: " + ("the caller's holding model, W" if hold is not None else "root-sum-square gravity torque, N·m"),
              "not checked: the path to the pose; anything in the cell but the floor and the passing items"]
     if arm.mass_points is None:
         notes.append("torque: the arm has no masses, so every pose holds 0 N·m")
-    return PoseTable(q=Q, tcp=T, low_over=low_over, low=low, occlusion=occ, tau=tau, aim_deg=aim, ready_s=ready_s, ok=ok, why=why, source=source,
+    return PoseTable(q=Q, tcp=T, low_over=low_over, low=low, occlusion=occ, tau=tau, aim_deg=aim, ready_s=ready_s, power_w=power, ok=ok, why=why.astype(str), source=source,
                      zone=zone, camera=camera, joint_names=tuple(arm.joint_names), notes=tuple(notes), seconds=time.perf_counter() - t0)
 
 
@@ -376,6 +426,7 @@ class Scores:
     total: np.ndarray
     order: np.ndarray
     norm: dict = field(default_factory=dict)
+    energy_unit: str = "N·m"
 
     @property
     def best(self) -> int | None:
@@ -391,10 +442,10 @@ class Scores:
         out = {}
         for m in METRICS:
             v = float(self.raw[m][i])
-            shown = {"readiness": v, "reach": 1e3 * v, "clearance": 1e3 * v, "occlusion": 100 * v, "torque": v, "aim": v}[m]
+            shown = {"readiness": v, "reach": 1e3 * v, "clearance": 1e3 * v, "occlusion": 100 * v, "energy": v, "aim": v}[m]
             c = float(self.cost[m][i])
             w = float(self.weights.get(m, 0.0))
-            out[m] = {"value": shown, "unit": UNITS[m], "cost": c, "weight": w, "penalty": w * c / wsum}
+            out[m] = {"value": shown, "unit": self.energy_unit if m == "energy" else UNITS[m], "cost": c, "weight": w, "penalty": w * c / wsum}
         return out
 
 
@@ -428,10 +479,11 @@ def score(table: PoseTable, weights: Mapping[str, float], *, item_height: float 
 
     pts = zone.points(h)
     reach = np.linalg.norm(table.hand[:, None, :] - pts[None], axis=-1).mean(axis=1)
-    torque = np.sqrt((table.tau**2).sum(axis=1))
+    energy = table.power_w if np.isfinite(table.power_w).any() else np.sqrt((table.tau**2).sum(axis=1))
+    energy = np.nan_to_num(energy, nan=np.inf)
     occ = np.nan_to_num(table.occlusion, nan=0.0) if table.camera is not None else np.zeros(len(table))
     ready = np.nan_to_num(table.ready_s, nan=np.inf)
-    raw = {"readiness": table.ready_s, "reach": reach, "clearance": np.where(np.isfinite(gap), gap, np.inf), "occlusion": occ, "torque": torque, "aim": table.aim_deg}
+    raw = {"readiness": table.ready_s, "reach": reach, "clearance": np.where(np.isfinite(gap), gap, np.inf), "occlusion": occ, "energy": energy, "aim": table.aim_deg}
 
     def minmax(x):
         if not passed.any():
@@ -439,13 +491,13 @@ def score(table: PoseTable, weights: Mapping[str, float], *, item_height: float 
         lo, hi = float(np.min(x[passed])), float(np.max(x[passed]))
         return (lo, hi if hi > lo else lo + 1.0)
 
-    norm = {"readiness": minmax(ready), "reach": minmax(reach), "torque": minmax(torque)}
+    norm = {"readiness": minmax(ready), "reach": minmax(reach), "energy": minmax(energy)}
     cost = {
         "readiness": (ready - norm["readiness"][0]) / (norm["readiness"][1] - norm["readiness"][0]),
         "reach": (reach - norm["reach"][0]) / (norm["reach"][1] - norm["reach"][0]),
         "clearance": np.clip((clearance - gap) / max(clearance, 1e-9), 0.0, 1.0) if clearance > 0 else np.zeros(len(table)),
         "occlusion": occ,
-        "torque": (torque - norm["torque"][0]) / (norm["torque"][1] - norm["torque"][0]),
+        "energy": (energy - norm["energy"][0]) / (norm["energy"][1] - norm["energy"][0]),
         "aim": table.aim_deg / 180.0,
     }
     cost = {k: np.where(passed, np.clip(v, 0.0, 1.0), np.nan) for k, v in cost.items()}
@@ -456,7 +508,7 @@ def score(table: PoseTable, weights: Mapping[str, float], *, item_height: float 
     idx = np.flatnonzero(passed)
     order = idx[np.argsort(-total[idx], kind="stable")]
     return Scores(weights=w, item_height=h, clearance=clearance, passed=passed, why=why.astype(str), raw=raw, cost=cost, total=total,
-                  order=order, norm=norm)
+                  order=order, norm=norm, energy_unit=table.energy_unit)
 
 
 # =========================================================================== one call

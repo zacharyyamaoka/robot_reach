@@ -53,7 +53,7 @@ def test_rest_holds_less_than_ready(cell):
     _, table = cell
     ready = R.pick(table, R.score(table, R.READY))
     rest = R.pick(table, R.score(table, R.REST))
-    assert rest.values["torque"]["value"] < 0.5 * ready.values["torque"]["value"]
+    assert rest.values["energy"]["value"] < 0.5 * ready.values["energy"]["value"]
 
 
 def test_taller_items_raise_the_pose_without_resampling(cell):
@@ -81,3 +81,15 @@ def test_table_round_trip(cell, tmp_path):
     back = R.PoseTable.load(table.save(tmp_path / "t.ready.npz"))
     a, b = R.score(table, R.READY), R.score(back, R.READY)
     assert a.best == b.best and a.total[a.best] == pytest.approx(b.total[b.best])
+
+
+def test_a_tilted_belt_measures_clearance_along_its_normal():
+    tilt = math.radians(5.0)
+    zone = R.PickZone(centre=(0.5, 0.0, 0.0), length=0.4, width=0.4, normal=(-math.sin(tilt), 0.0, math.cos(tilt)))
+    a, c = zone.axes
+    assert abs(a @ zone.up) < 1e-12 and abs(c @ zone.up) < 1e-12
+    edge = zone.points(0.0, grid=2)
+    assert np.allclose(zone.local(edge)[:, 2], 0.0)  # every corner sits on the surface
+    assert zone.floor_z == pytest.approx(edge[:, 2].min()) and zone.floor_z < 0.0  # the low edge, not the centre
+    p = np.asarray(zone.centre) + 0.1 * zone.up
+    assert zone.local(p)[2] == pytest.approx(0.1)
