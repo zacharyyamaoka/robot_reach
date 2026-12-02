@@ -374,7 +374,7 @@ class PickViewer:
             lo, hi = np.min(sc.surface, axis=0), np.max(sc.surface, axis=0)
             try:
                 # the belt and what stands on it, the arm's lower links in view: from the front, above
-                self.viewer.camera.fit_home(tuple(lo), tuple(hi + np.array((0.0, 0.0, 0.22))), direction=(0.25, -1.0, 0.95), margin=1.0)
+                self.viewer.camera.fit_home(tuple(lo), tuple(hi + np.array((0.0, 0.0, 0.22))), direction=(0.25, -1.0, 0.95), margin=1.3)
                 self.viewer.camera.home()
             except Exception:  # noqa: BLE001 - camera framing is cosmetic
                 pass
