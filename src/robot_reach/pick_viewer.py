@@ -78,6 +78,8 @@ class PickSolution:
     joints_deg: dict[str, float] = field(default_factory=dict)
     note: str = ""
     preferred: bool = False  # the branch the arm's planner itself uses
+    # points that explain where the IK was asked to go: (label, xyz world, rgb) - e.g. the grasp point and the offsets applied to it
+    markers: tuple[tuple[str, np.ndarray, tuple[int, int, int]], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -142,6 +144,8 @@ class PickScene:
     limits_md: str = ""
     count_md: str = ""  # how many solutions a grasp has and why ("N = 2 x 2 x 2 x 2 = 16")
     info_md: str = ""
+    # the source's own switches on what the IK is asked (name, default, tooltip): passed to solve() as ``options``
+    toggles: tuple[tuple[str, bool, str], ...] = ()
 
 
 class PickSource(Protocol):
@@ -149,8 +153,10 @@ class PickSource(Protocol):
 
     def load(self, look: str, progress: Callable[[str], None]) -> PickScene: ...
 
-    def solve(self, look: str, proposal: GraspProposal, opening_mm: float, raw: bool = False) -> list[PickSolution]:
-        """Every IK solution of ``proposal`` (``raw``: without the source's own post-processing, e.g. a claw snap)."""
+    def solve(self, look: str, proposal: GraspProposal, opening_mm: float, raw: bool = False,
+              options: dict | None = None) -> list[PickSolution]:
+        """Every IK solution of ``proposal`` (``raw``: without the source's own post-processing, e.g. a claw snap; ``options``: the
+        scene's ``toggles`` by name, when it has any)."""
         ...
 
     def retarget(self, look: str, proposal: GraspProposal, opening_mm: float, target: np.ndarray | None = None) -> GraspProposal: ...
@@ -261,6 +267,11 @@ class PickViewer:
             self.h_drag = g.add_checkbox("Drag target", False, hint="A gizmo on the grasp: drag or turn it and it re-solves where you leave it")
             self.h_drag.on_update(lambda _: self._toggle_gizmo())
             self.h_limits = g.add_markdown("")
+            self.h_toggle_folder = g.add_folder("What the IK is asked")
+        self._toggles: dict[str, Any] = {}
+        self._marker_handles: list = []
+        self._draw_lock = threading.RLock()
+        self._solve_seq = 0
         with g.add_folder("Solutions"):
             self.h_count = g.add_markdown("")
             self.h_solution = g.add_dropdown("Solution", ("(none)",))
@@ -328,6 +339,7 @@ class PickViewer:
             self.h_open.value = default
             self.h_info.content = scene.info_md
             self.h_limits.content = scene.limits_md
+            self._build_toggles(scene)
             self._draw_scene()
             self._draw_proposals()
             # the first object's top grasp: the source lists the look's own target first (what the run tried to pick)
@@ -340,6 +352,18 @@ class PickViewer:
         thread = self._run("load", load)
         if wait:
             thread.join()
+
+    def _build_toggles(self, scene: PickScene) -> None:
+        for name in list(self._toggles):
+            self._toggles.pop(name).remove()
+        with self.h_toggle_folder:
+            for name, default, hint in scene.toggles:
+                handle = self.server.gui.add_checkbox(name, bool(default), hint=hint or None)
+                handle.on_update(lambda _: self._solve_selected())
+                self._toggles[name] = handle
+
+    def options(self) -> dict:
+        return {name: bool(handle.value) for name, handle in self._toggles.items()}
 
     def _draw_scene(self) -> None:
         s = self.server.scene
@@ -473,10 +497,18 @@ class PickViewer:
             thread.join()
 
     def _solve(self, proposal: GraspProposal, opening: float) -> None:
-        t0 = time.monotonic()
-        solutions = (self.source.solve(self.look, proposal, opening, raw=True) if self.h_raw.value else
-                     self.source.solve(self.look, proposal, opening))
+        # WHY a sequence number: two solves can run at once (a toggle fires one, a click another); only the newest one's answer is shown
         with self.lock:
+            self._solve_seq += 1
+            seq = self._solve_seq
+        t0 = time.monotonic()
+        kwargs = {"raw": True} if self.h_raw.value else {}
+        if self._toggles:
+            kwargs["options"] = self.options()
+        solutions = self.source.solve(self.look, proposal, opening, **kwargs)
+        with self.lock:
+            if seq != self._solve_seq:
+                return  # a newer solve started meanwhile: its answer is the one to show
             self.solutions = list(solutions)
             first = next((k for k, s in enumerate(self.solutions) if s.ok), None)
             if first is None:
@@ -515,6 +547,11 @@ class PickViewer:
                 self.show(k)
 
     def _draw_solution(self) -> None:
+        # WHY one at a time: a toggle's solve and a click's solve finish on two threads, and each clears then redraws the same handles
+        with self._draw_lock:
+            self._draw_solution_locked()
+
+    def _draw_solution_locked(self) -> None:
         if not self.solutions:
             return
         s = self.solutions[self.index]
@@ -527,6 +564,7 @@ class PickViewer:
                 self._syncing = False
         if s.part_poses:
             self._pose_parts(s.part_poses, set(s.bad_parts))
+        self._draw_markers(s)
         if s.ok:
             verdict = "**✓ passes every check**"
         elif not s.reached:
@@ -544,6 +582,22 @@ class PickViewer:
                 hint = c.hint + (f" [{c.kind}]" if c.kind else "")
                 self._check_handles.append(self.server.gui.add_text(f"{c.mark} {c.title or c.name}", c.why or ("ok" if c.ok else "not judged"),
                                                                     disabled=True, hint=hint or None))
+
+    def _draw_markers(self, s: PickSolution) -> None:
+        for h in self._marker_handles:
+            h.remove()
+        self._marker_handles = []
+        for k, (label, xyz, rgb) in enumerate(s.markers):
+            position = tuple(map(float, np.asarray(xyz, float)))
+            self._marker_handles.append(self.server.scene.add_icosphere(f"/markers/{k}", radius=0.0045, color=tuple(rgb), position=position))
+            # the label is the sphere's child: removing the sphere removes it
+            self.server.scene.add_label(f"/markers/{k}/label", label, position=(0.0, 0.0, 0.012 + 0.012 * k))
+        if s.markers:
+            pts = np.array([np.asarray(xyz, float) for _, xyz, _ in s.markers], np.float32)
+            seg = np.stack([pts[:-1], pts[1:]], axis=1)
+            if len(seg):
+                self._marker_handles.append(self.server.scene.add_line_segments("/markers/path", seg, np.array((240, 170, 0), np.uint8),
+                                                                                thickness=0.0012))
 
     def _pose_parts(self, poses: dict[str, np.ndarray], bad: set[str], dim: bool = False) -> None:
         opacity = float(self.h_arm_opacity.value)

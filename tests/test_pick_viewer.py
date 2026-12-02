@@ -38,13 +38,16 @@ class FakeSource:
                                    sections={"fixed": np.zeros((1, 2, 3)), "moving": np.ones((1, 2, 3)) * 0.01}, ok=r == 0)
                      for i, o in enumerate(("bottle", "cap")) for r in range(2)]
         return PickScene(title=look, parts=[("l1", *cube), ("hand", *cube)], rest_poses={"l1": np.eye(4), "hand": np.eye(4)},
-                         proposals=proposals, surface=np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float), count_md="N = 3")
+                         proposals=proposals, surface=np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float), count_md="N = 3",
+                         toggles=(("Hand offset", True, "the hand's length"),))
 
-    def solve(self, look, proposal, opening_mm, raw=False):
+    def solve(self, look, proposal, opening_mm, raw=False, options=None):
         self.calls.append((proposal.key, round(opening_mm, 1), raw))
+        self.options = options
         mk = lambda ok, why: Check(name="reach", ok=ok, why=why, title="Five-bar reaches", hint="what it tests", kind="solver")  # noqa: E731
         return [PickSolution(label=f"{proposal.key} sol {k}", checks=(mk(k == 0, "" if k == 0 else "8 mm out"),),
-                             part_poses={"l1": _T(k), "hand": _T(k)}, reached=k != 2, bad_parts=("l1",) if k else ())
+                             part_poses={"l1": _T(k), "hand": _T(k)}, reached=k != 2, bad_parts=("l1",) if k else (),
+                             markers=(("grasp point", np.zeros(3), (255, 255, 255)), ("mount", np.ones(3) * 0.1, (240, 140, 40))))
                 for k in range(3)]
 
     def retarget(self, look, proposal, opening_mm, target=None):
@@ -99,3 +102,11 @@ def test_choices():
     assert len(set(proposal_choices(props))) == 4
     sols = FakeSource().solve("x", props[0], 50.0)
     assert solution_choices(sols)[2].startswith("3/3 ✗ unreached")
+
+
+def test_toggles_reach_the_source_and_markers_are_drawn(viewer):
+    assert viewer.source.options == {"Hand offset": True}
+    viewer._toggles["Hand offset"].value = False
+    viewer._solve_selected(wait=True)
+    assert viewer.source.options == {"Hand offset": False}
+    assert len(viewer._marker_handles) == 3  # two spheres (each with its label) and the path between them
