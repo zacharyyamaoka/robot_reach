@@ -205,6 +205,14 @@ class PoseTable:
     def hand(self) -> np.ndarray:
         return self.tcp[:, :3, 3]
 
+    def merge(self, other: PoseTable, note: str = "") -> PoseTable:
+        """This table with `other`'s rows appended (same zone and camera: e.g. a local refinement around the picks)."""
+        import dataclasses
+
+        arrays = ("q", "tcp", "low_over", "low", "occlusion", "tau", "aim_deg", "ready_s", "power_w", "ok", "why", "source")
+        return dataclasses.replace(self, **{k: np.concatenate([getattr(self, k), getattr(other, k)]) for k in arrays},
+                                   notes=(*self.notes, *([note] if note else [])), seconds=self.seconds + other.seconds)
+
     @property
     def energy_unit(self) -> str:
         return "W" if np.isfinite(self.power_w).any() else "N·m"
@@ -456,11 +464,14 @@ def item_distances(table: PoseTable, i: int, item_height: float, grid: int | Non
 
 
 def score(table: PoseTable, weights: Mapping[str, float], *, item_height: float | None = None, clearance: float = 0.05,
-          min_gap: float = 0.0) -> Scores:
+          min_gap: float = 0.0, anchors: Mapping[str, tuple[float, float]] | None = None) -> Scores:
     """Module docstring step 2: gates, costs, the weighted sum, the ranking. Pure; ~ms per 10k rows.
 
     `item_height` defaults to the zone's. `clearance` is the gap over the tallest item at which the
-    clearance cost reaches 0; a gap under `min_gap` fails."""
+    clearance cost reaches 0; a gap under `min_gap` fails. `anchors` {metric: (best, worst)} in the metric's
+    raw unit (readiness s, reach m, energy W or N·m, occlusion fraction, aim deg) replace the min..max over
+    the passing poses: fix them before looking, or a few watts at the low end vanish in a range that runs
+    to 40 W."""
     for k in weights:
         if k not in METRICS:
             raise ValueError(f"weights: {k!r} is not one of {METRICS}")
@@ -491,14 +502,23 @@ def score(table: PoseTable, weights: Mapping[str, float], *, item_height: float 
         lo, hi = float(np.min(x[passed])), float(np.max(x[passed]))
         return (lo, hi if hi > lo else lo + 1.0)
 
-    norm = {"readiness": minmax(ready), "reach": minmax(reach), "energy": minmax(energy)}
+    norm = {"readiness": minmax(ready), "reach": minmax(reach), "energy": minmax(energy), "occlusion": (0.0, 1.0), "aim": (0.0, 180.0)}
+    for k, (best, worst) in (anchors or {}).items():
+        if k not in norm:
+            raise ValueError(f"anchors: {k!r} cannot be anchored (one of {sorted(norm)})")
+        norm[k] = (float(best), float(worst))
+
+    def scaled(k, x):
+        lo, hi = norm[k]
+        return (x - lo) / (hi - lo)
+
     cost = {
-        "readiness": (ready - norm["readiness"][0]) / (norm["readiness"][1] - norm["readiness"][0]),
-        "reach": (reach - norm["reach"][0]) / (norm["reach"][1] - norm["reach"][0]),
+        "readiness": scaled("readiness", ready),
+        "reach": scaled("reach", reach),
         "clearance": np.clip((clearance - gap) / max(clearance, 1e-9), 0.0, 1.0) if clearance > 0 else np.zeros(len(table)),
-        "occlusion": occ,
-        "energy": (energy - norm["energy"][0]) / (norm["energy"][1] - norm["energy"][0]),
-        "aim": table.aim_deg / 180.0,
+        "occlusion": scaled("occlusion", occ),
+        "energy": scaled("energy", energy),
+        "aim": scaled("aim", table.aim_deg),
     }
     cost = {k: np.where(passed, np.clip(v, 0.0, 1.0), np.nan) for k, v in cost.items()}
     w = {m: float(weights.get(m, 0.0)) for m in METRICS}

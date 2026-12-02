@@ -54,14 +54,16 @@ def _fmt(metric: str, value: float) -> str:
 
 class ReadyViewer:
     def __init__(self, arm, table: PoseTable, *, preset: str = "ready", host: str = "127.0.0.1", port: int = 0, title: str | None = None,
-                 pedestal: bool = True, item_targets=None, clearance: float = 0.05):
+                 pedestal: bool = True, item_targets=None, clearance: float = 0.05, anchors: dict | None = None):
         """`pedestal`: draw a post under the arm's base (a UR on a stand); `item_targets(zone_at_item_height, grid)` ->
         (q (K, S, dof), valid (K, S)) the hovers the item labels are timed to (default: the arm's IK, tool down)."""
         self.arm, self.table, self.zone, self.camera = arm, table, table.zone, table.camera
         self.pedestal = pedestal
+        self.anchors = anchors or {}  # {preset: {metric: (best, worst)}}: the arm's frozen scales per preset
         self.item_targets = item_targets or (lambda z, grid: zone_configurations(arm, z, grid=grid))
         self.lock = threading.RLock()
         self.weights = dict(PRESETS[preset])
+        self._last_preset = preset
         self.item_height = self.zone.item_height
         self.clearance = clearance
         self.rank = 0
@@ -132,7 +134,7 @@ class ReadyViewer:
     # ================================================================== GUI
     def _build_gui(self):
         g = self.server.gui
-        self.g_preset = g.add_dropdown("Preset", ("ready", "rest", "custom"), initial_value="ready",
+        self.g_preset = g.add_dropdown("Preset", ("ready", "rest", "custom"), initial_value=self._last_preset,
                                        hint="ready: near every item, clear of items and camera. rest: low holding energy first.")
         self.g_preset.on_update(lambda _e: self._on_preset())
         self.g_score = g.add_html("")
@@ -195,6 +197,7 @@ class ReadyViewer:
         finally:
             self._muted = False
         self.weights = dict(PRESETS[name])
+        self._last_preset = name
         self.rescore()
 
     def _on_weight(self, m: str):
@@ -241,7 +244,8 @@ class ReadyViewer:
 
     def rescore(self):
         with self.lock:
-            self.scores = score(self.table, self.weights, item_height=self.item_height, clearance=self.clearance)
+            self.scores = score(self.table, self.weights, item_height=self.item_height, clearance=self.clearance,
+                                anchors=self.anchors.get(self.g_preset.value if self.g_preset.value != "custom" else self._last_preset))
             n = len(self.scores.order)
             self._muted = True
             self.g_rank.max = max(2, min(n, 50))

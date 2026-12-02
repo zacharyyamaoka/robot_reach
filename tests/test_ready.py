@@ -93,3 +93,23 @@ def test_a_tilted_belt_measures_clearance_along_its_normal():
     assert zone.floor_z == pytest.approx(edge[:, 2].min()) and zone.floor_z < 0.0  # the low edge, not the centre
     p = np.asarray(zone.centre) + 0.1 * zone.up
     assert zone.local(p)[2] == pytest.approx(0.1)
+
+
+def test_anchors_fix_the_scale(cell):
+    _, table = cell
+    free = R.score(table, R.REST)
+    anchored = R.score(table, R.REST, anchors={"energy": (0.0, 5.0)})
+    i = free.best
+    lo, hi = free.norm["energy"]
+    assert free.cost["energy"][i] == pytest.approx((free.raw["energy"][i] - lo) / (hi - lo))
+    assert anchored.cost["energy"][i] == pytest.approx(min(1.0, anchored.raw["energy"][i] / 5.0))
+    with pytest.raises(ValueError):
+        R.score(table, R.REST, anchors={"clearance": (0.0, 1.0)})
+
+
+def test_merge_appends_rows(cell):
+    _, table = cell
+    both = table.merge(table, note="twice")
+    assert len(both) == 2 * len(table) and both.notes[-1] == "twice"
+    s = R.score(both, R.READY)
+    assert s.total[s.best] == pytest.approx(R.score(table, R.READY).total[R.score(table, R.READY).best])
