@@ -40,11 +40,13 @@ class FakeSource:
         return PickScene(title=look, parts=[("l1", *cube), ("hand", *cube)], rest_poses={"l1": np.eye(4), "hand": np.eye(4)},
                          proposals=proposals, surface=np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float), count_md="N = 3",
                          toggles=(("Hand offset", True, "the hand's length"),),
-                         branch_axes=(("elbow", (("working", True), ("reflected", False))),))
+                         branch_axes=(("J1 root", (("normal", True), ("flipped", True))),
+                                      ("elbow", (("working", True), ("reflected", False)), True)))
 
-    def solve(self, look, proposal, opening_mm, raw=False, options=None):
+    def solve(self, look, proposal, opening_mm, raw=False, options=None, mask=None):
         self.calls.append((proposal.key, round(opening_mm, 1), raw))
         self.options = options
+        self.mask = mask
         mk = lambda ok, why: Check(name="reach", ok=ok, why=why, title="Five-bar reaches", hint="what it tests", kind="solver")  # noqa: E731
         return [PickSolution(label=f"{proposal.key} sol {k}", checks=(mk(k == 0, "" if k == 0 else "8 mm out"),),
                              part_poses={"l1": _T(k), "hand": _T(k)}, reached=k != 2, bad_parts=("l1",) if k else (),
@@ -83,19 +85,19 @@ def test_click_solves_that_grasp(viewer):
 
 
 def test_step_and_red_parts(viewer):
-    assert viewer._shown == [0, 2]  # the elbow mask: "reflected" (solution 1) unticked by default
+    assert viewer._shown == [0, 1, 2]  # nothing hidden: a masked branch is the source's failed "mask" check
+    assert viewer.source.mask == {"J1 root": {"normal", "flipped"}, "elbow": {"working"}}
+    assert viewer._masks["elbow"]["reflected"].disabled  # locked axis: greyed
     viewer.step(1)
-    assert viewer.index == 2 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
+    assert viewer.index == 1 and viewer._part_colour["l1"] != viewer._part_colour["hand"]  # only the offending link red
     grey, red = viewer._part_handles["l1"]
     assert red.visible and not grey.visible
-    viewer.step(1)
-    assert viewer.index == 0
-    viewer._masks["elbow"]["reflected"].value = True
-    viewer._refresh_shown()
-    assert viewer._shown == [0, 1, 2]
-    viewer.step(1)
-    assert viewer.index == 1
     assert "color:#d62828" in viewer.h_checks.content  # the failed check's row is red
+    viewer.step(2)
+    assert viewer.index == 0
+    viewer._masks["J1 root"]["flipped"].value = False  # a mask change re-solves with it
+    viewer._solve_selected(wait=True)
+    assert viewer.source.mask["J1 root"] == {"normal"}
 
 
 def test_opening_re_solves_live(viewer):

@@ -148,9 +148,11 @@ class PickScene:
     info_md: str = ""
     # the source's own switches on what the IK is asked (name, default, tooltip): passed to solve() as ``options``
     toggles: tuple[tuple[str, bool, str], ...] = ()
-    # the IK's branch axes, as the stepper's masks: (axis, ((option, shown by default), ...)) - a solution is listed when its option on
-    # every axis is ticked (Zach, 2026-12-01: "3 lines each line with 2 check boxes. It matches basically like the Ik picker")
-    branch_axes: tuple[tuple[str, tuple[tuple[str, bool], ...]], ...] = ()
+    # the IK's branch axes, as the IK picker's mask: (axis, ((option, selected by default), ...)[, locked]) - the ticked options go to
+    # solve(mask={axis: {option, ...}}); a branch not selected comes back with a failed "mask" check, never hidden (Zach, 2026-12-01:
+    # "3 lines each line with 2 check boxes. It matches basically like the Ik picker"). ``locked``: the boxes are shown greyed (the
+    # five-bar's elbow: "the elbow is always fixed")
+    branch_axes: tuple = ()
 
 
 class PickSource(Protocol):
@@ -159,9 +161,9 @@ class PickSource(Protocol):
     def load(self, look: str, progress: Callable[[str], None]) -> PickScene: ...
 
     def solve(self, look: str, proposal: GraspProposal, opening_mm: float, raw: bool = False,
-              options: dict | None = None) -> list[PickSolution]:
+              options: dict | None = None, mask: dict | None = None) -> list[PickSolution]:
         """Every IK solution of ``proposal`` (``raw``: without the source's own post-processing, e.g. a claw snap; ``options``: the
-        scene's ``toggles`` by name, when it has any)."""
+        scene's ``toggles`` by name, when it has any; ``mask``: the ticked branch options per axis, when the scene has branch_axes)."""
         ...
 
     def retarget(self, look: str, proposal: GraspProposal, opening_mm: float, target: np.ndarray | None = None) -> GraspProposal: ...
@@ -328,7 +330,7 @@ class PickViewer:
         self._solve_seq = 0
         with g.add_folder("Solutions"):
             self.h_count = g.add_markdown("")
-            self.h_mask_folder = g.add_folder("Show branches")
+            self.h_mask_folder = g.add_folder("IK solution mask")
             self.h_solution = g.add_dropdown("Solution", ("(none)",))
             self.h_solution.on_update(lambda _: self._solution_from_dropdown())
             prev_next = g.add_button_group("Step", ("◀ Prev", "Next ▶"))
@@ -432,11 +434,15 @@ class PickViewer:
                 handle.remove()
         self._masks = {}
         with self.h_mask_folder:
-            for axis, options in scene.branch_axes:
+            for spec in scene.branch_axes:
+                axis, options = spec[0], spec[1]
+                locked = bool(spec[2]) if len(spec) > 2 else False
                 self._masks[axis] = {}
                 for option, default in options:
-                    handle = self.server.gui.add_checkbox(f"{axis}: {option}", bool(default))
-                    handle.on_update(lambda _: self._refresh_shown())
+                    handle = self.server.gui.add_checkbox(f"{axis}: {option}", bool(default), disabled=locked,
+                                                          hint="fixed: the arm is built in this branch" if locked else
+                                                          "Unticked: its solutions still show, failing 'mask: not selected'")
+                    handle.on_update(lambda _: self._solve_selected())  # the mask is part of the IK's question: re-solve live
                     self._masks[axis][option] = handle
 
     def masks(self) -> dict[str, set[str]]:
@@ -444,12 +450,13 @@ class PickViewer:
 
     def _refresh_shown(self, keep: bool = True) -> None:
         with self.lock:
-            self._shown = masked(self.solutions, self.masks())
+            # WHY every solution stays listed: a masked branch is the source's failed "mask" check (the IK picker's), not a hidden one
+            self._shown = list(range(len(self.solutions)))
             if self._shown and (not keep or self.index not in self._shown):
                 self.index = next((k for k in self._shown if self.solutions[k].ok), self._shown[0])
         self._syncing = True
         try:
-            self.h_solution.options = solution_choices(self.solutions, self._shown) or ("(none shown: tick a branch)",)
+            self.h_solution.options = solution_choices(self.solutions, self._shown) or ("(none)",)
         finally:
             self._syncing = False
         self._draw_solution()
@@ -608,13 +615,15 @@ class PickViewer:
         kwargs = {"raw": True} if self.h_raw.value else {}
         if self._toggles:
             kwargs["options"] = self.options()
+        if self._masks:
+            kwargs["mask"] = self.masks()
         solutions = self.source.solve(self.look, proposal, opening, **kwargs)
         with self.lock:
             if seq != self._solve_seq:
                 return  # a newer solve started meanwhile: its answer is the one to show
             previous = self.solutions[self.index].label if self.solutions and self.index < len(self.solutions) else None
             self.solutions = list(solutions)
-            shown = masked(self.solutions, self.masks()) or list(range(len(self.solutions)))
+            shown = list(range(len(self.solutions)))
             same = next((k for k in shown if self.solutions[k].label == previous), None)  # a live re-solve keeps the branch on screen
             first = next((k for k in shown if self.solutions[k].ok), None)
             if first is None:
