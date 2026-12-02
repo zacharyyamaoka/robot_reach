@@ -5,6 +5,7 @@
     python -m robot_reach view out/ur5e       # view saved results
     python -m robot_reach rest shoulder3      # the rest-pose explorer (spec: an example, file.py:func or module:func)
     python -m robot_reach ready ur5e_belt     # ready / rest pose by a weighted sum: weights as sliders (robot_reach.ready)
+    python -m robot_reach mounting map.npz    # robot mounting height over a belt (robot_reach.mounting); --demo for the toy five-bar
 """
 
 from __future__ import annotations
@@ -115,6 +116,10 @@ def main(argv=None) -> int:
         from .ready_viewer import cli as ready_cli
 
         return ready_cli(argv[1:])
+    if argv and argv[0] == "mounting":
+        from .mounting_viewer import cli as mounting_cli
+
+        return mounting_cli(argv[1:])
 
     ap = argparse.ArgumentParser(prog="robot_reach")
     sub = ap.add_subparsers(dest="cmd", required=True)

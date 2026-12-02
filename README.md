@@ -322,6 +322,23 @@ loses), `torque` (static gravity torque, from the URDF's masses), `aim` (tool fr
 `R.READY` and `R.REST`. The explorer: weights as sliders, the arm at the pick (or any rank), a heat map on the
 belt, every item labelled with its distance and time, what the camera loses.
 
+## Mount a planar arm over a belt: the mounting height
+
+`robot_reach.mounting` picks how high to mount an arm over a conveyor so the whole belt is reachable and far
+from singularities (Zach, 2026-12-01: edge-of-belt picks failed with the five-bar near a singularity). The
+seam is a `PlaneMap`: the arm's cross-belt plane sampled once (reachable or not, plus margin layers in [0, 1],
+0 = singular), written by the arm's own adapter or by `plane_map_from_arm(arm, across, up, hanging=True)`.
+Then, for a belt `width` wide centred at `centre` (default: the middle of the arm's widest reachable run),
+every depth is scored on TCP targets across the belt and up to the item height: coverage, the widest belt
+fully covered, and the worst / mean margin over the reachable targets. Best = most coverage, then the
+largest worst margin. Distance along the belt does not enter.
+
+```bash
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach mounting --demo
+```
+
+BAM's bam_fb_v2 map comes from bam_ws `docs/robot_mounting_height/bam_fb_v2_map.py` (its own IK and admit rule).
+
 ## Drawing into someone else's scene
 
 ```python
