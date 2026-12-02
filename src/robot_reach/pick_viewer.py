@@ -453,7 +453,7 @@ class PickViewer:
                 for option, default in options:
                     handle = self.server.gui.add_checkbox(f"{axis}: {option}", bool(default), disabled=locked,
                                                           hint="fixed: the arm is built in this branch" if locked else
-                                                          "Unticked: its solutions still show, failing 'mask: not selected'")
+                                                          "Unticked: its solutions leave the dropdown (counted as hidden) and fail 'mask: not selected'")
                     handle.on_update(lambda _, a=axis, h=handle: self._mask_changed(a, h))
                     self._masks[axis][option] = handle
 
