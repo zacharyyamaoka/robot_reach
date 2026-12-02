@@ -46,6 +46,14 @@ def _wxyz(R: np.ndarray) -> tuple[float, float, float, float]:
     return tuple(float(v) for v in xyzw_to_wxyz(quat_from_matrix(np.asarray(R, float))))
 
 
+def _source(src: str) -> str:
+    """A candidate's source in words: 'hand' = IK over the belt, 'joint' = a joint sample, 'named:x' = today's named pose x, ..."""
+    kind, _, rest = src.partition(":")
+    words = {"hand": "IK over the belt", "joint": "a joint sample", "named": "the named pose", "refine": "a local search around",
+             "solved_1121": "the 2026-11-21 solve of", "variant": "a hand-written variant:"}
+    return f"{words.get(kind, kind)} {rest}".strip()
+
+
 def _fmt(metric: str, value: float) -> str:
     if not np.isfinite(value):
         return "∞" if metric == "clearance" else "—"
@@ -54,11 +62,13 @@ def _fmt(metric: str, value: float) -> str:
 
 class ReadyViewer:
     def __init__(self, arm, table: PoseTable, *, preset: str = "ready", host: str = "127.0.0.1", port: int = 0, title: str | None = None,
-                 pedestal: bool = True, item_targets=None, clearance: float = 0.05, anchors: dict | None = None):
+                 pedestal: bool = True, item_targets=None, clearance: float = 0.05, anchors: dict | None = None,
+                 joint_labels: dict | None = None):
         """`pedestal`: draw a post under the arm's base (a UR on a stand); `item_targets(zone_at_item_height, grid)` ->
         (q (K, S, dof), valid (K, S)) the hovers the item labels are timed to (default: the arm's IK, tool down)."""
         self.arm, self.table, self.zone, self.camera = arm, table, table.zone, table.camera
         self.pedestal = pedestal
+        self.joint_labels = joint_labels or {}  # joint name -> what people call it (revolute_6 -> J2)
         self.anchors = anchors or {}  # {preset: {metric: (best, worst)}}: the arm's frozen scales per preset
         self.item_targets = item_targets or (lambda z, grid: zone_configurations(arm, z, grid=grid))
         self.lock = threading.RLock()
@@ -74,15 +84,22 @@ class ReadyViewer:
         a, c = z.axes
         self.R_zone = np.column_stack([c, a, z.up])  # x across, y along, z the belt's normal
         centre = np.asarray(z.centre, float)
-        half = 0.5 * np.array([z.width, z.length, 0.0])
-        lo = np.minimum(centre - half, [-0.15, -0.15, z.floor_z])
-        hi = np.maximum(centre + half, [0.15, 0.15, 0.75])
+        # WHY framed from the cell itself (zone corners, the arm's base, where passing hands sit, the camera) and not fixed numbers:
+        # a UR on a stand and a five-bar hung over the belt live at very different heights
+        hands = table.hand[table.ok & np.all(np.isfinite(table.hand), axis=1)]
+        pts = [z.points(0.0, grid=2), np.zeros((1, 3))]
+        if len(hands):
+            pts.append(np.percentile(hands, [10, 90], axis=0))
+        if self.camera is not None:
+            pts.append(np.asarray(self.camera.position, float)[None])
+        box = np.concatenate(pts)
+        lo, hi = box.min(0), box.max(0)
         target = (lo + hi) / 2
         try:
             from viser_3d_viewer import Viewer, ViewerConfig
 
             cfg = ViewerConfig(host=host, port=port, title=title or f"Ready pose · {arm.name}", grid=False, dark_mode="auto",
-                               control_width="large", home_target=tuple(map(float, target)), home_distance=1.8,
+                               control_width="large", home_target=tuple(map(float, target)), home_distance=float(max(0.8, 1.6 * np.linalg.norm(hi - lo))),
                                home_direction=(1.0, -0.9, 1.1))
             self.viewer = Viewer(cfg)
             self.server = self.viewer.server
@@ -115,7 +132,8 @@ class ReadyViewer:
             R = np.column_stack([x, np.cross(look, x), look])
             span = max(z.length, z.width) * 1.15
             fov = 2 * math.atan(0.5 * span / max(np.linalg.norm(np.asarray(z.centre) - cam), 1e-3))
-            s.add_camera_frustum("/scene/camera", fov=fov, aspect=z.length / z.width, scale=0.08, color=(56, 116, 203),
+            s.add_camera_frustum("/scene/camera", fov=fov, aspect=z.length / z.width, scale=float(0.12 * np.linalg.norm(np.asarray(z.centre) - cam)), thickness=0.004,
+                                 color=(56, 116, 203),
                                  wxyz=_wxyz(R), position=tuple(map(float, cam)))
             s.add_label("/scene/camera_label", self.camera.name, position=tuple(map(float, cam + [0, 0, 0.05])))
         self.region = z.points(0.0, grid=max(z.grid * 2, 12))
@@ -413,7 +431,7 @@ class ReadyViewer:
             f"<div style='display:flex;gap:16px;align-items:baseline'><div><div style='font-size:12px;opacity:.7'>Score</div>"
             f"<div style='font-size:26px;font-weight:600'>{total:.3f}</div></div>"
             f"<div style='font-size:12px'>rank {self.rank + 1} of {len(sc.order)} passing · {len(self.table) - len(sc.order)} failed"
-            f"<br>from {'IK over the belt' if src == 'hand' else 'a joint sample'}</div></div>")
+            f"<br>from {html.escape(_source(src))}</div></div>")
         rows = []
         for m in METRICS:
             r = row[m]
@@ -423,7 +441,8 @@ class ReadyViewer:
                 f"<td style='width:70px'><div style='background:rgba(127,127,127,.2);height:8px;border-radius:2px'>"
                 f"<div style='width:{bar:.0f}%;height:8px;border-radius:2px;background:rgb(214,120,40)'></div></div></td>"
                 f"<td style='text-align:right'>×{r['weight']:g}</td><td style='text-align:right'>−{r['penalty']:.3f}</td></tr>")
-        joints = " · ".join(f"{n.replace('_joint', '')} {math.degrees(v):.1f}°" for n, v in zip(self.table.joint_names, self.table.q[i]))
+        joints = " · ".join(f"{self.joint_labels.get(n, n.replace('_joint', ''))} {math.degrees(v):.1f}°"
+                            for n, v in zip(self.table.joint_names, self.table.q[i]))
         p = self.table.hand[i]
         self.g_values.content = (
             "<table style='width:100%;font-size:12px;border-collapse:collapse'><tr style='opacity:.7'><td>metric</td><td style='text-align:right'>value</td>"

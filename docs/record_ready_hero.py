@@ -25,10 +25,10 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def start_viewer() -> tuple[subprocess.Popen, str]:
-    proc = subprocess.Popen([str(ROOT / ".venv/bin/python"), "-m", "robot_reach", "ready", "ur5e_belt", "--port", "0"], cwd=ROOT,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    deadline = time.time() + 300
+def start_viewer(cmd: list[str] | None = None) -> tuple[subprocess.Popen, str]:
+    cmd = cmd or [str(ROOT / ".venv/bin/python"), "-m", "robot_reach", "ready", "ur5e_belt", "--port", "0"]
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    deadline = time.time() + 900
     while time.time() < deadline:
         line = proc.stdout.readline()
         m = re.search(r"READY (http://127\.0\.0\.1:\d+/)", line or "")
@@ -41,9 +41,16 @@ def start_viewer() -> tuple[subprocess.Popen, str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "reports/media/ready-hero")
+    ap.add_argument("--heights", default="100,140,180,220", help="item heights (mm) the slider walks through")
+    ap.add_argument("--base-height", type=int, default=60, help="the item height (mm) to return to after the walk")
+    ap.add_argument("--no-steps", action="store_true", help="skip stepping through the ranks (slow models)")
+    ap.add_argument("--settle-ms", type=int, default=1100, help="wait after each change (a slow arm model needs more)")
+    ap.add_argument("cmd", nargs="*", help="the viewer's launch command (default: python -m robot_reach ready ur5e_belt --port 0)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    proc, url = start_viewer()
+    proc, url = start_viewer(a.cmd or None)
+    heights = [int(h) for h in a.heights.split(",")]
+    w = a.settle_ms
     log = []
     try:
         with sync_playwright() as p:
@@ -51,6 +58,7 @@ def main() -> int:
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, record_video_dir=str(a.out),
                                       record_video_size={"width": 1440, "height": 900})
             page = ctx.new_page()
+            page.set_default_timeout(180_000)  # WHY: a heavy arm model in software WebGL keeps the page busy for tens of seconds
             page.goto(url)
             page.locator("canvas").first.wait_for(state="visible", timeout=60_000)
             page.wait_for_timeout(4000)
@@ -86,22 +94,21 @@ def main() -> int:
             page.wait_for_timeout(1500)
             shot("01-ready")
             log.append(f"ready, 60 mm items: {score_line()}")
-            for h in (100, 140, 180, 220):
-                slider("Item height (mm)", h, 1100)
+            for h in heights:
+                slider("Item height (mm)", h, w)
                 log.append(f"items {h} mm: {score_line()}")
             shot("02-tall-items")
-            slider("Item height (mm)", 60, 1200)
-            for _ in range(3):
-                button("Next ▶", 1000)
+            slider("Item height (mm)", a.base_height, w)
+            for _ in range(0 if a.no_steps else 3):
+                button("Next ▶", w)
             log.append(f"rank 4: {score_line()}")
             shot("03-rank4")
-            button("◀ Prev", 600)
-            button("◀ Prev", 600)
-            button("◀ Prev", 1000)
-            choose("Preset", "rest", 2500)
+            for _ in range(0 if a.no_steps else 3):
+                button("◀ Prev", 600)
+            choose("Preset", "rest", max(2500, 2 * w))
             log.append(f"rest: {score_line()}")
             shot("04-rest")
-            choose("Preset", "ready", 2000)
+            choose("Preset", "ready", max(2000, 2 * w))
             choose("Colour by", "Out of the camera's view", 2200)
             shot("05-colour-camera")
             canvas = max(page.locator("canvas").all(), key=lambda c: (c.bounding_box() or {"width": 0})["width"])
