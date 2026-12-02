@@ -333,7 +333,8 @@ class PickViewer:
         self._shown: list[int] = []
         self._marker_handles: list = []
         self._draw_lock = threading.RLock()
-        self._open_timer: threading.Timer | None = None
+        self._open_waiter: threading.Thread | None = None
+        self._open_due = 0.0
         self._pref: list = []
         self._solve_seq = 0
         with g.add_folder("Solutions"):
@@ -677,11 +678,28 @@ class PickViewer:
         """Debounced (Zach, 2026-12-02: "add a debounce timer to opening slider ... add the debounced target so its not moving
         constantly"): the solve runs once the slider has rested OPENING_DEBOUNCE_S, so the arm moves once per settled value."""
 
-        if self._open_timer is not None:
-            self._open_timer.cancel()
-        self._open_timer = threading.Timer(OPENING_DEBOUNCE_S, self._opening_settled)
-        self._open_timer.daemon = True
-        self._open_timer.start()
+        with self.lock:
+            self._open_due = time.monotonic() + OPENING_DEBOUNCE_S
+            if self._open_waiter is None:
+                self._busy += 1  # WHY: a pending debounced solve is work in flight - wait_idle() waits for it
+                self._open_waiter = threading.Thread(target=self._open_wait, name="opening-debounce", daemon=True)
+                self._open_waiter.start()
+
+    def _open_wait(self) -> None:
+        """One waiter per drag: sleeps until the slider has rested OPENING_DEBOUNCE_S since its last move, then solves once."""
+
+        try:
+            while True:
+                with self.lock:
+                    left = self._open_due - time.monotonic()
+                    if left <= 0:
+                        self._open_waiter = None
+                        break
+                time.sleep(min(left, 0.05))
+            self._opening_settled()
+        finally:
+            with self.lock:
+                self._busy -= 1
 
     def _opening_settled(self) -> None:
         if self.selected is None or self.look is None:
@@ -690,7 +708,7 @@ class PickViewer:
         with self.lock:
             self.selected = p
         self._draw_proposals()
-        self._solve_selected()  # live (the newest solve's answer is the one shown)
+        self._solve_selected()  # live (the newest solve's answer is the one shown); counted busy before the waiter ends
 
     def _solve_selected(self, wait: bool = False) -> None:
         if self.selected is None:
