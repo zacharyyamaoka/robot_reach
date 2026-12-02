@@ -365,7 +365,7 @@ class PickViewer:
             self.h_arm = g.add_checkbox("Arm", True, hint="Hide the arm to see the claw sections, the frames and the cloud under it")
             self.h_arm.on_update(lambda _: self._draw_solution())
             self.h_frames.on_update(lambda _: self._draw_solution())
-        self.h_pref_folder = g.add_folder("IK order preference", expand_by_default=False)
+        self.h_pref_folder = g.add_folder("IK order preference")
         self._pref_handles: list = []
 
     def _status(self, text: str) -> None:
