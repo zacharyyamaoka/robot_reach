@@ -12,6 +12,8 @@ import math
 from pathlib import Path
 
 import numpy as np
+
+from robot_reach.robots.five_bar_pan_cpp import exact_fma
 import pytest
 
 from robot_reach.robots.five_bar_pan import FiveBarPanArm, FiveBarPanIK, solution_row
@@ -32,7 +34,7 @@ def calls():
     data = np.load(FIXTURE)
     rng = np.random.default_rng(1)
     x, y = rng.standard_normal(3), rng.standard_normal(3)
-    fused_here = int(float(np.dot(x, y)) == math.fma(x[2], y[2], math.fma(x[1], y[1], math.fma(x[0], y[0], 0.0))))
+    fused_here = int(float(np.dot(x, y)) == exact_fma(x[2], y[2], exact_fma(x[1], y[1], exact_fma(x[0], y[0], 0.0))))
     if fused_here != int(data["dot_fused"]):
         pytest.skip(f"the fixture's outputs were computed where np.dot rounds {'fused' if data['dot_fused'] else 'plain'}; "
                     "this machine's numpy rounds otherwise (rebuild the fixture here to compare)")

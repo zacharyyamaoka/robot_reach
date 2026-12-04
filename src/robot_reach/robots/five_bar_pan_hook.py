@@ -18,6 +18,20 @@ from .five_bar_pan import FiveBarPanArm, FiveBarPanIK
 PART = "five_bar_pan_ik"
 
 
+
+class _PythonOnly:
+    """The record ``solve.language`` carries when robot_msgs has no language line: one row, Python, and why."""
+
+    WHY = "robot_msgs has no language line here (before 0.21), so the Python IK runs"
+
+    def rows(self) -> list[dict]:
+        return [{"part": PART, "asked": "python", "ran": "python", "target": "robot_reach.robots.five_bar_pan:FiveBarPanIK",
+                 "why": self.WHY}]
+
+    def report(self) -> str:
+        return f"language: asked python; 0 of 1 parts ran C++\n  {PART}  asked python  ran python  ({self.WHY})"
+
+
 def drop_in_solve(pan_pose: Callable, *, belt_rotvec: Callable[[], object], mount_yaw_rad: Callable[[object], float],
                   language=None) -> Callable:
     """``full_arm_pan.solve`` on robot_reach. ``pan_pose``: the planner's pose class (called with the source's
@@ -26,10 +40,16 @@ def drop_in_solve(pan_pose: Callable, *, belt_rotvec: Callable[[], object], moun
     a dict or a ``Language``); None reads ``$ROBOT_LANGUAGE`` (default "python"). The returned function carries
     ``.language`` (the Language record: ``.language.report()`` says what ran and why)."""
 
-    from robot_msgs.language import Language
-
-    line = Language.of(os.environ.get("ROBOT_LANGUAGE", "python") if language is None else language)
-    part_class = line.choose(PART, FiveBarPanIK).load()
+    asked = os.environ.get("ROBOT_LANGUAGE", "python") if language is None else language
+    try:
+        from robot_msgs.language import Language
+    except ImportError:  # WHY: a robot_msgs before 0.21 (PyPI 0.3.2) has no language line; asked python, run the Python IK
+        if asked != "python":
+            raise
+        line, part_class = _PythonOnly(), FiveBarPanIK
+    else:
+        line = Language.of(asked)
+        part_class = line.choose(PART, FiveBarPanIK).load()
     parts: dict[int, tuple[object, object]] = {}  # id(bench) -> (bench kept alive, the part for its numbers)
 
     def solve(bench, tcp, psi: float, theta: float, *, claw_yaw_deg=0, j1: float | None = None, family: int = 1,

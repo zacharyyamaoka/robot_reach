@@ -109,6 +109,18 @@ def load_library() -> ctypes.CDLL:
         return library
 
 
+
+def exact_fma(a: float, b: float, c: float) -> float:
+    """a * b + c with one rounding: math.fma on Python 3.13+, else the exact rational sum rounded once (Fraction -> float rounds
+    correctly), the same float for finite inputs. WHY: robot_reach supports Python 3.11 and the N95 box runs 3.12 (no math.fma)."""
+    fma = getattr(math, "fma", None)
+    if fma is not None:
+        return fma(a, b, c)
+    from fractions import Fraction
+
+    return float(Fraction(a) * Fraction(b) + Fraction(c))
+
+
 def numpy_dot_is_fused() -> int:
     """1 when this process's np.dot of two 3-vectors rounds as an fma chain, 0 when as a plain sum (probed once)."""
 
@@ -119,7 +131,7 @@ def numpy_dot_is_fused() -> int:
         for _ in range(64):
             x, y = rng.standard_normal(3), rng.standard_normal(3)
             d = float(np.dot(x, y))
-            fused += d == math.fma(x[2], y[2], math.fma(x[1], y[1], math.fma(x[0], y[0], 0.0)))
+            fused += d == exact_fma(x[2], y[2], exact_fma(x[1], y[1], exact_fma(x[0], y[0], 0.0)))
             plain += d == ((0.0 + x[0] * y[0]) + x[1] * y[1]) + x[2] * y[2]
         if fused == 64:
             _dot_fused = 1
