@@ -116,6 +116,8 @@ def test_python_arithmetic_primitives():
 
 
 def test_language_line_switches_it():
+    # Skipped only when robot_msgs has no language module at all (PyPI 0.3.2), never when the module is there.
+    pytest.importorskip("robot_msgs.language", reason="robot_msgs before 0.21 has no language line")
     from robot_msgs.language import Language, problems
 
     assert [p for p in problems("robot_reach") if "five_bar_pan" in p] == []

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from robot_reach.robots.five_bar_pan_cpp import exact_fma
 import pytest
 
 from robot_reach.robots.five_bar_pan_hook import drop_in_solve
@@ -49,9 +51,11 @@ def same_bits(a, b) -> bool:
 
 @pytest.mark.parametrize("language", ["python", "cpp"])
 def test_drop_in_matches_pinned_solve(language):
+    if language == "cpp":  # skipped only when robot_msgs has no language module at all (PyPI 0.3.2), never when it is there
+        pytest.importorskip("robot_msgs.language", reason="robot_msgs before 0.21 has no language line")
     data = np.load(FIXTURE)
     x, y = np.random.default_rng(1).standard_normal((2, 3))
-    if int(float(np.dot(x, y)) == math.fma(x[2], y[2], math.fma(x[1], y[1], math.fma(x[0], y[0], 0.0)))) != int(data["dot_fused"]):
+    if int(float(np.dot(x, y)) == exact_fma(x[2], y[2], exact_fma(x[1], y[1], exact_fma(x[0], y[0], 0.0)))) != int(data["dot_fused"]):
         pytest.skip("the fixture's outputs were computed under the other np.dot rounding")
     belt = {"v": np.zeros(3)}
     solve = drop_in_solve(PanPose, belt_rotvec=lambda: belt["v"], mount_yaw_rad=lambda yaw: 0.0 if float(yaw) == 0.0 else math.pi,
