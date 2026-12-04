@@ -21,3 +21,11 @@ symbols = [
 
 # PoseSamples.poses() / .joint_states() hand out robot_msgs Pose / JointState but are annotated `-> list`, so the
 # scanner cannot see the type; they are not declared (the lint fails on a declaration it can't verify).
+
+# The five-bar + J1-pan + Y-X-Y wrist arm's IK/FK (bam_fb_v2; was bam_rack_twin full_arm_pan.solve / fk): its C++ twin,
+# switched by robot_msgs.language's one line. docs/five_bar_pan_hook.md is the planner's hook.
+[[implementations]]
+python        = "robot_reach.robots.five_bar_pan:FiveBarPanIK"
+cpp           = "robot_reach.robots.five_bar_pan_cpp:FiveBarPanIKCpp"
+cpp_available = "robot_reach.robots.five_bar_pan_cpp:cpp_available"
+parity        = "tests/test_cpp_parity_five_bar_pan.py"
