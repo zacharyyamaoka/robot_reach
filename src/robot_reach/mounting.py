@@ -23,6 +23,9 @@ every target is reachable; ``worst`` = the smallest margin over the reachable ta
 The best depth has the most coverage, then the largest worst margin, then the largest mean - the worst
 target is what fails a pick, so it leads. WHY worst over the *reachable* targets: on BAM's five-bar no depth
 reaches all 450 mm of the belt, and a worst of 0 everywhere would rank nothing.
+
+Superseded (2026-12-05) by `robot_reach.placement` for any arm with a saved reach result (6-DoF base pose, box
+workspace, workspace kinds, the real arm). Kept as the 2-D special case for adapters that only write a `PlaneMap`.
 """
 
 from __future__ import annotations

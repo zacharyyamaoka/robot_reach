@@ -322,6 +322,36 @@ loses), `torque` (static gravity torque, from the URDF's masses), `aim` (tool fr
 `R.READY` and `R.REST`. The explorer: weights as sliders, the arm at the pick (or any rank), a heat map on the
 belt, every item labelled with its distance and time, what the camera loses.
 
+## Place any arm over a box workspace: robot placement
+
+`robot_reach.placement` finds where to put an arm's base so it covers the most of a box (width × length × height,
+placed in the world). The base pose is 6 numbers, world -> base (x, y, z, roll, pitch, yaw); each is fixed or free
+within bounds. Coverage = the share of the box's sample points that fall in a grid voxel of the chosen workspace kind
+(reachable ⊃ top down ⊃ hemisphere ⊃ dexterous), judged against the WORLD's straight down even when the base is
+hung or tilted. Ties are broken by your pick: base highest, lowest, or most margin (share of all sampled
+orientations reachable). Pure numpy over a saved reach result; nothing is re-solved.
+
+```bash
+uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m robot_reach placement out/ur5e_urdf --box 0.6,0.4,0.2
+```
+
+```python
+from robot_reach.placement import Param, ReachGrid, WorkBox, optimise
+grid = ReachGrid.from_result(rr.load("out/ur5e_urdf"))
+s = optimise(grid, WorkBox(size=(0.6, 0.4, 0.2), center=(0, 0, 0.1)), kind="top_down", secondary="highest",
+             params={"x": Param.free(-1.2, 1.2), "y": Param.free(-1.2, 1.2), "z": Param.free(0.0, 1.2)})
+s.best.describe(); s.options   # distinct options, best first
+```
+
+The viewer: the box (editable), per base param a slider + search toggle + bounds, **Optimise** with the ranked options
+(click to apply), the workspace kind, the arm's own meshes at the base pose, and **slices** through the box: the normal
+reach map on the plane, a red dot on every box point of that layer the arm does not cover, or **All slices** for
+every gap in 3-D. Limits: nearest-voxel (as fine as the map); top down / hemisphere on a tilted base need a sampled
+approach within 2° of the world's down, else they are judged as dexterous; the only collision notion is a keep-out
+(the base never inside the box + 50 mm).
+
+The planar mounting-height tool below is the 2-D special case for adapters that only produce a `PlaneMap`.
+
 ## Mount a planar arm over a belt: the mounting height
 
 `robot_reach.mounting` picks how high to mount an arm over a conveyor so the whole belt is reachable and far
