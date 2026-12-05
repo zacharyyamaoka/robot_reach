@@ -74,17 +74,53 @@ class Workspace:
     labels: tuple[str, ...] = ()
 
 
+# WHY an assumed default: a camera description often carries only where it is and where it looks; a pixel render
+# needs a sensor. The D435's colour stream (1920 x 1080, fx ~1367 px: a calibrated D435 on BAM's cell) is the common
+# overhead camera in these cells; `Camera.pinhole` says when it was assumed.
+DEFAULT_PINHOLE = (1920, 1080, 1367.0, 1367.0, 959.5, 539.5)
+
+
 @dataclass(frozen=True)
 class Camera:
     """A pinhole looking from `position` along `look` (default: at the workspace region's centre).
     `resolution_deg` is one bin of the occlusion z-buffer; `margin_bins` grows the arm's silhouette (a
-    perception mask's margin)."""
+    perception mask's margin).
+
+    Optional, for rendering what the camera sees at its real pixels: `rotation` the optical frame's axes in
+    the world (3x3, columns: +x right, +y down, +z forward; a hand-eye fit's T_base_camera[:3, :3]) and the
+    intrinsics `width`, `height` (px), `fx`, `fy`, `cx`, `cy` (px). Without them: the frame from `look`
+    (image up = the world's +z side) and DEFAULT_PINHOLE."""
 
     position: tuple[float, float, float]
     look: tuple[float, float, float] | None = None
     resolution_deg: float = 0.25
     margin_bins: int = 1
     name: str = "camera"
+    rotation: tuple | None = None
+    width: int | None = None
+    height: int | None = None
+    fx: float | None = None
+    fy: float | None = None
+    cx: float | None = None
+    cy: float | None = None
+
+    def frame(self, target=None) -> np.ndarray:
+        """(3, 3) the optical frame in the world (columns x right, y down, z forward)."""
+        if self.rotation is not None:
+            return np.asarray(self.rotation, float).reshape(3, 3)
+        z = np.asarray(self.look, float) if self.look is not None else np.asarray(target, float) - np.asarray(self.position, float)
+        z = z / np.linalg.norm(z)
+        ref = np.array([0.0, 1.0, 0.0]) if abs(z[2]) > 0.9 else np.array([0.0, 0.0, 1.0])
+        x = np.cross(z, ref)
+        x /= np.linalg.norm(x)
+        return np.column_stack([x, np.cross(z, x), z])
+
+    def pinhole(self) -> tuple[tuple[int, int, float, float, float, float], bool]:
+        """((width, height, fx, fy, cx, cy), assumed): the intrinsics, or DEFAULT_PINHOLE (assumed True)."""
+        given = (self.width, self.height, self.fx, self.fy, self.cx, self.cy)
+        if all(v is not None for v in given):
+            return (int(self.width), int(self.height), float(self.fx), float(self.fy), float(self.cx), float(self.cy)), False
+        return DEFAULT_PINHOLE, True
 
 
 @dataclass(frozen=True, eq=False)

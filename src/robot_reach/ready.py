@@ -7,7 +7,14 @@ near all the things but also ... high enough to not hit stuff thats freely passi
 it clear of the camera ... (maybe we also consider like a lower energy pose although that has lower
 weight)"*. Sampling, not gradient descent, for v1.
 
-Two steps, so the weights are a slider and not a recompute:
+The entry point is "robot description in, named poses out"::
+
+    poses = ready_poses(robot, workspace, camera=camera)          # {use case: robot_msgs NamedPose}
+    poses["ready"].positions, poses["rest"].why
+
+`robot` is an `Arm`, a URDF (path or XML; give `tip_link`), or a robot description with ``to_urdf_string()``;
+`workspace` a `Workspace` (where items pass: a surface, its extent, its normal, the items on it); `use_cases`
+{name: weights} (default `PRESETS`). Inside, two steps, so the weights are a slider and not a recompute:
 
 1. ``table = measure(arm, zone, camera, candidates(arm, zone))`` — the slow part, done once (offline,
    saved with ``table.save``): candidate joint configurations (IK over a grid of hand positions above
@@ -37,7 +44,7 @@ The metrics (``METRICS``; each a cost 0 best .. 1 worst):
 - ``aim``: the angle between the tool's approach axis (+z) and straight down, /180°: ready to grasp
   top-down.
 
-Presets (``PRESETS``): ``ready`` (reach first, then clear of items and camera, a little energy and aim)
+Presets (``PRESETS``, the default use cases): ``ready`` (reach first, then clear of items and camera, a little energy and aim)
 and ``rest`` (low energy first, then clear of the belt and camera; reach and aim do not matter).
 
 Gates (pass/fail, before any weight): FK, joint limits, every arm point above ``zone.floor``, the gap
@@ -77,14 +84,35 @@ TABLE_SCHEMA = "robot_reach.ready/3"
 
 # =========================================================================== the scene
 @dataclass(frozen=True)
-class PickZone:
-    """Where items pass: a rectangle on a surface (a belt's top), in the arm frame, z up.
+class Item:
+    """One item in a workspace: its footprint centre in the workspace's own frame (`along`, `across`, m from
+    the centre), its size (length along, width across, height up the normal; m) and a name."""
+
+    along: float = 0.0
+    across: float = 0.0
+    size: tuple[float, float, float] = (0.05, 0.05, 0.05)
+    name: str = "item"
+
+    @property
+    def height(self) -> float:
+        return float(self.size[2])
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """Where the work is: a rectangle on a surface (a belt's top, a table), in the arm frame, z up, and the
+    items on it.
 
     `centre` is the middle of the surface; `normal` its up direction (a measured belt is rarely level);
     `length` runs along `along` (the belt's travel, projected into the surface), `width` across it.
-    `item_height` is the tallest item passing, measured along the normal (change it and re-`score`).
-    `floor` is the lowest z any arm point may reach (default: the zone's lowest corner). `grid` points per
-    side sample the zone."""
+    `item_height` is the tallest item passing, measured along the normal (change it and re-`score`); `items`
+    (optional, `Item`) are drawn where they are, and the tallest of them raises `item_height`. `floor` is the
+    lowest z any arm point may reach (default: the workspace's lowest corner). `grid` points per side sample it.
+
+    WHY one type (Zach, 2026-12-05): the ready pose, the mounting height (`robot_reach.mounting`) and the base
+    placement (`robot_reach.placement`'s WorkBox) all ask "where is the work" - a surface with an extent, a
+    normal and items on it; they should converge on this (`as_box` gives the box placement measures). Not
+    `goals.Workspace`, which is the set of task poses a goal's readiness is timed to."""
 
     centre: tuple[float, float, float]
     length: float
@@ -95,6 +123,24 @@ class PickZone:
     grid: int = 7
     name: str = "belt"
     normal: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    items: tuple[Item, ...] = ()
+
+    def __post_init__(self):
+        items = tuple(i if isinstance(i, Item) else Item(**{**i, "size": tuple(i.get("size", Item.size))}) for i in self.items)  # a saved table's dicts
+        object.__setattr__(self, "items", items)
+        if items:
+            object.__setattr__(self, "item_height", max(float(self.item_height), max(i.height for i in items)))
+
+    def item_centres(self) -> np.ndarray:
+        """(n, 3) each item's footprint centre on the surface (arm frame)."""
+        a, c = self.axes
+        return np.array([np.asarray(self.centre, float) + i.along * a + i.across * c for i in self.items]).reshape(-1, 3)
+
+    def as_box(self, height: float | None = None) -> dict:
+        """The workspace as a box (`robot_reach.placement.WorkBox`'s words): size (width across, length along, height) and its
+        centre, `height` (default: the tallest item) up from the surface. Exact for a level surface along x / y."""
+        h = self.item_height if height is None else float(height)
+        return {"size": (self.width, self.length, h), "center": tuple(float(v) for v in np.asarray(self.centre) + 0.5 * h * self.up)}
 
     @property
     def up(self) -> np.ndarray:
@@ -134,6 +180,9 @@ class PickZone:
         """(..., 3) -> (...,) bool: above the zone's footprint."""
         p = self.local(points)
         return (np.abs(p[..., 0]) <= self.length / 2) & (np.abs(p[..., 1]) <= self.width / 2)
+
+
+PickZone = Workspace  # WHY kept: the 2026-12-01 name; callers (examples, the bam_fb_v2 binding) still say PickZone
 
 
 # =========================================================================== candidates
@@ -233,9 +282,10 @@ class PoseTable:
             meta = json.loads(str(z["meta"]))
             if meta.get("schema") != TABLE_SCHEMA:
                 raise ValueError(f"{path}: saved as {meta.get('schema')}, expected {TABLE_SCHEMA}")
-            zone = PickZone(**{k: tuple(v) if isinstance(v, list) else v for k, v in meta["zone"].items()})
+            zone = Workspace(**{k: tuple(v) if isinstance(v, list) else v for k, v in meta["zone"].items()})
             cam = meta["camera"]
-            camera = None if cam is None else Camera(**{k: tuple(v) if isinstance(v, list) else v for k, v in cam.items()})
+            camera = None if cam is None else Camera(**{k: (tuple(map(tuple, v)) if v and isinstance(v[0], list) else tuple(v)) if isinstance(v, list) else v
+                                                         for k, v in cam.items()})
             return cls(q=z["q"], tcp=z["tcp"], low_over=z["low_over"], low=z["low"], occlusion=z["occlusion"], tau=z["tau"],
                        aim_deg=z["aim_deg"], ready_s=z["ready_s"], power_w=z["power_w"], ok=z["ok"], why=z["why"], source=z["source"], zone=zone, camera=camera,
                        joint_names=tuple(meta["joint_names"]), notes=tuple(meta["notes"]), seconds=float(meta["seconds"]))
@@ -565,5 +615,84 @@ def ready_pose(arm, zone: PickZone, camera: Camera | None, weights: Mapping[str,
     return pick(table, score(table, w, **score_kw))
 
 
-__all__ = ["LABELS", "METRICS", "PRESETS", "READY", "REST", "PickZone", "PoseTable", "ReadyPose", "Scores", "candidates",
+def remeasure_scene(arm, table: PoseTable, *, zone: Workspace | None = None, camera: Camera | None = None, rows=None,
+                    max_per_mesh: int | None = 80, chunk: int = 256, progress=None) -> PoseTable:
+    """The table with its scene-dependent numbers measured again for a changed `zone` and / or `camera` (the viewer's "re-measure
+    for this scene"): the lowest point over the zone and the camera's occlusion, on `rows` (default: the rows that pass the
+    use-case-free gates). Readiness (timed to the old zone's hovers), torque and the gates are kept: say so where it matters."""
+    import dataclasses
+    import time
+
+    t0 = time.perf_counter()
+    zone = zone or table.zone
+    camera = camera if camera is not None else table.camera
+    rows = np.flatnonzero(table.ok) if rows is None else np.asarray(rows, int)
+    low_over, low, occ = table.low_over.copy(), table.low.copy(), table.occlusion.copy()
+    region = zone.points(0.0, grid=max(zone.grid * 2, 12))
+    for start in range(0, len(rows), chunk):
+        idx = rows[start : start + chunk]
+        S = arm.surface(table.q[idx], max_per_mesh=max_per_mesh)
+        finite = np.all(np.isfinite(S), axis=-1)
+        low[idx] = np.where(finite, S[..., 2], np.inf).min(axis=1)
+        over = zone.over(S) & finite
+        up = zone.local(np.where(finite[..., None], S, 0.0))[..., 2]
+        low_over[idx] = np.where(over, up, np.inf).min(axis=1)
+        if camera is not None:
+            for k, i in enumerate(idx):
+                occ[i] = float(np.mean(occlusion_mask(camera, region, S[k][finite[k]])))
+        if progress:
+            progress(f"re-measured {min(start + chunk, len(rows))} / {len(rows)}")
+    note = f"scene re-measured on {len(rows)} rows (zone {zone.name}, camera {None if camera is None else camera.name}); readiness kept from the first zone"
+    return dataclasses.replace(table, zone=zone, camera=camera, low_over=low_over, low=low, occlusion=occ, notes=(*table.notes, note),
+                               seconds=table.seconds + time.perf_counter() - t0)
+
+
+def as_arm(robot, *, tip_link: str | None = None, base_link: str | None = None, **kw):
+    """An `Arm` from a robot description: an `Arm` as is; a URDF path or XML text (``tip_link``: the tool link, default the
+    deepest leaf); or anything with ``to_urdf_string()`` (a bam_robot_descriptions RobotDescription)."""
+    from .arm import Arm
+
+    if isinstance(robot, Arm):
+        return robot
+    from .urdf import arm_from_description, arm_from_urdf, chains
+
+    if tip_link is None:
+        found = chains(robot)
+        if not found:
+            raise ValueError("as_arm: the description has no movable chain")
+        base_link, tip_link, _ = max(found, key=lambda c: c[2]) if base_link is None else next(c for c in found if c[0] == base_link)
+    kw.setdefault("meshes", True)
+    if hasattr(robot, "to_urdf_string"):
+        return arm_from_description(robot, tip_link, base_link, **kw)
+    return arm_from_urdf(robot, tip_link, base_link, **kw)
+
+
+def ready_poses(robot, workspace: Workspace, use_cases: Mapping[str, Mapping[str, float]] | None = None, *, camera: Camera | None = None,
+                table: PoseTable | None = None, group: str = "arm", joint_samples: int = 2000, anchors: Mapping[str, Mapping] | None = None,
+                tip_link: str | None = None, measure_kw: Mapping | None = None, **score_kw) -> dict:
+    """Robot description in, named poses out: {use case: robot_msgs NamedPose} (its `why` carries the score and the numbers).
+
+    `robot`: see `as_arm`. `workspace`: where the items pass (`Workspace`). `use_cases`: {name: weights} (default PRESETS).
+    `camera`: the overhead camera (occlusion), or None. `table`: a measured table to reuse (skips sampling and measuring);
+    `anchors` {use case: {metric: (best, worst)}}; `measure_kw` to `measure` (an arm's own targets, gates, hold); the rest to
+    `score`. A use case no candidate passes is left out."""
+    from robot_msgs.manipulation import NamedPose
+
+    arm = as_arm(robot, tip_link=tip_link)
+    if table is None:
+        Q, src = candidates(arm, workspace, joint_samples=joint_samples)
+        table = measure(arm, workspace, camera, Q, src, **dict(measure_kw or {}))
+    out = {}
+    for name, w in (use_cases or PRESETS).items():
+        p = pick(table, score(table, w, anchors=(anchors or {}).get(name), **score_kw))
+        if p is None:
+            continue
+        nums = ", ".join(f"{m} {v['value']:.3g} {v['unit']}" for m, v in p.values.items())
+        out[name] = NamedPose(name=name, group=group, joint_names=tuple(p.joint_names), positions=np.asarray(p.q, float),
+                              why=f"robot_reach.ready: best of {len(table)} candidates under {dict(w)}; score {p.score:.3f}; {nums}",
+                              description=f"ready pose for '{name}' over {workspace.name}")
+    return out
+
+
+__all__ = ["Item", "LABELS", "METRICS", "PRESETS", "READY", "REST", "PickZone", "Workspace", "as_arm", "ready_poses", "remeasure_scene", "PoseTable", "ReadyPose", "Scores", "candidates",
            "gravity_torque", "item_distances", "measure", "readiness_times", "tool_down", "zone_configurations", "pick", "ready_pose", "score", "self_collision"]

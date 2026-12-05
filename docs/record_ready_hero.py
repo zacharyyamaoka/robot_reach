@@ -4,9 +4,11 @@
 # dependencies = ["playwright==1.55.0"]
 # ///
 """Record the ready-pose explorer's hero video from the REAL viewer: items getting taller (the pose rises),
-stepping through the runners-up, the rest preset (the arm folds up out of the way), colouring by the camera.
+stepping through the runners-up, every use case in turn, a labelled pose as a ghost, the camera's view sliding
+from the rendered image to the occlusion mask, colouring by the camera.
 
     uv run --script docs/record_ready_hero.py --out reports/media/ready-hero
+    uv run --script docs/record_ready_hero.py --use-cases ready_to_pick,camera_clear --compare named:ready_to_pick -- /abs/ready-explorer --port 0
 
 Starts and stops its own viewer (`python -m robot_reach ready ur5e_belt --port 0`); saves stills + a .webm.
 """
@@ -45,11 +47,14 @@ def main() -> int:
     ap.add_argument("--base-height", type=int, default=60, help="the item height (mm) to return to after the walk")
     ap.add_argument("--no-steps", action="store_true", help="skip stepping through the ranks (slow models)")
     ap.add_argument("--settle-ms", type=int, default=1100, help="wait after each change (a slow arm model needs more)")
+    ap.add_argument("--use-cases", default="rest,ready", help="the use cases to show in turn (the 'Use case' dropdown's options)")
+    ap.add_argument("--compare", default="", help="a labelled pose to show as the ghost ('Compare with'), after the use cases")
+    ap.add_argument("--render-ms", type=int, default=6000, help="wait for the camera view's render (a heavy arm: longer)")
     ap.add_argument("cmd", nargs="*", help="the viewer's launch command (default: python -m robot_reach ready ur5e_belt --port 0)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     proc, url = start_viewer(a.cmd or None)
-    heights = [int(h) for h in a.heights.split(",")]
+    heights = [int(h) for h in a.heights.split(",") if h]
     w = a.settle_ms
     log = []
     try:
@@ -91,24 +96,43 @@ def main() -> int:
                 page.get_by_role("button", name=name, exact=True).click()
                 page.wait_for_timeout(wait)
 
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(max(1500, a.render_ms))
             shot("01-ready")
             log.append(f"ready, 60 mm items: {score_line()}")
             for h in heights:
                 slider("Item height (mm)", h, w)
                 log.append(f"items {h} mm: {score_line()}")
-            shot("02-tall-items")
-            slider("Item height (mm)", a.base_height, w)
+            if heights:
+                shot("02-tall-items")
+                slider("Item height (mm)", a.base_height, w)
             for _ in range(0 if a.no_steps else 3):
                 button("Next ▶", w)
             log.append(f"rank 4: {score_line()}")
             shot("03-rank4")
             for _ in range(0 if a.no_steps else 3):
                 button("◀ Prev", 600)
-            choose("Preset", "rest", max(2500, 2 * w))
-            log.append(f"rest: {score_line()}")
-            shot("04-rest")
-            choose("Preset", "ready", max(2000, 2 * w))
+            cases = [c for c in a.use_cases.split(",") if c]
+            for k, case in enumerate(cases):
+                choose("Use case", case, max(2500, 2 * w))
+                log.append(f"{case}: {score_line()}")
+                shot(f"04-{k}-{case}")
+            if a.compare:
+                choose("Compare with", a.compare, max(2500, 2 * w))
+                shot("05a-compare")
+                choose("Compare with", "none", 1500)
+            if len(cases) > 1:
+                choose("Use case", cases[-1], max(2000, 2 * w))  # end on the last use case listed (list the main one last)
+            page.wait_for_timeout(a.render_ms)
+            slider("Image ↔ occlusion mask", 0.0, 1200)
+            page.get_by_text("The camera's view at its").first.scroll_into_view_if_needed()
+            page.wait_for_timeout(800)
+            shot("05b-camera-image")
+            for mix in (0.5, 1.0):
+                slider("Image ↔ occlusion mask", mix, 1200)
+            page.get_by_text("The camera's view at its").first.scroll_into_view_if_needed()
+            page.wait_for_timeout(800)
+            shot("05c-camera-mask")
+            slider("Image ↔ occlusion mask", 0.5, 800)
             choose("Colour by", "Out of the camera's view", 2200)
             shot("05-colour-camera")
             canvas = max(page.locator("canvas").all(), key=lambda c: (c.bounding_box() or {"width": 0})["width"])
