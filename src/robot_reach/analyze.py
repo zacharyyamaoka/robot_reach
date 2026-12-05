@@ -9,7 +9,9 @@ another package reads the same numbers, and nothing recomputes to look.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,9 +199,29 @@ def rebuild(arm_info: dict) -> Arm | None:
         return None
     module, name, kwargs = factory
     try:
-        return getattr(importlib.import_module(module), name)(**kwargs)
+        return getattr(_import_factory_module(module), name)(**kwargs)
     except Exception:  # a renamed factory must not stop the data from being viewed
         return None
+
+
+def _import_factory_module(module: str):
+    """A dotted module, or an absolute ``/path/file.py``. WHY a file path (2026-12-05, bam_fb_v2): an arm's adapter lives with the arm
+    (bam_ws), outside every package robot_reach's own venv can import, yet `view` must still rebuild it with its meshes."""
+    if not module.endswith(".py"):
+        return importlib.import_module(module)
+    path = Path(module)
+    key = f"robot_reach_factory_{abs(hash(str(path.resolve())))}"
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(key, None)  # a missing or broken file is retried next time, never cached half-loaded
+        raise
+    return mod
 
 
 def analyze(
