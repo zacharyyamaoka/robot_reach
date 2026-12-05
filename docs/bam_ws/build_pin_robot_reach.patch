@@ -1,0 +1,20 @@
+--- /tmp/claude-1000/-home-bam-zach-brain--claude-worktrees-robot-sdk-cpp-migration-857d66/32082490-cf7f-423f-b1c9-14c9bde2aeec/scratchpad/build_pin.sh.orig	2026-12-04 16:11:55.450787534 -0700
++++ /tmp/claude-1000/-home-bam-zach-brain--claude-worktrees-robot-sdk-cpp-migration-857d66/32082490-cf7f-423f-b1c9-14c9bde2aeec/scratchpad/build_pin.sh	2026-12-04 16:17:31.159440518 -0700
+@@ -14,11 +14,16 @@
+ # route imported the LIVE checkouts (peers' dirty files) on every powered run. Pin their COMMITTED heads as detached worktrees here;
+ # tree_loop reads <pin>/tree_stack/<pkg>/src (Pick Loop v2's lane). Shas go to <pin>/tree_stack/PINNED.
+ mkdir -p $W/tree_stack; : > $W/tree_stack/PINNED
+-for P in robot_skills robot_bt; do
++# WHY robot_reach (2026-12-04, bam_ws branch claude/robot-reach-ik): full_arm_pan's solve hooks robot_reach.robots.five_bar_pan (bit for bit,
++# C++ under ROBOT_LANGUAGE=cpp) and imports it ONLY from <pin>/tree_stack/robot_reach/src (or BAM_TREE_STACK_ROOTS); pinned at a recorded
++# sha (4cee491: 9e05dbc + exact_fma for the N95's Python 3.12), never its HEAD. Override with TREE_STACK_SHA_robot_reach.
++for P in robot_skills robot_bt robot_reach; do
+   R=/home/bam/bam_ws/src/core/$P; S=${TREE_STACK_SHA_robot_skills:-}; [ $P = robot_bt ] && S=${TREE_STACK_SHA_robot_bt:-}
++  [ $P = robot_reach ] && { R=/home/bam/robot_reach; S=${TREE_STACK_SHA_robot_reach:-4cee4919582b8a44bd84fa9ad4e678ea6eaf82d9}; }
+   S=${S:-$(git -C $R rev-parse HEAD)}
+   [ -d $W/tree_stack/$P ] || git -C $R worktree add -q --detach $W/tree_stack/$P $S
+   git -C $W/tree_stack/$P checkout -q --detach $S
+   echo "$P $(git -C $W/tree_stack/$P rev-parse --short=9 HEAD) (live checkout dirty files left out: $(git -C $R status --porcelain | wc -l))" | tee -a $W/tree_stack/PINNED
+ done
++env -u VIRTUAL_ENV -u ROBOT_LANGUAGE $W/src/dev/bam_rack_twin/.venv/bin/python -c "from bam_rack_twin.hardware import full_arm_pan as f; r = getattr(f, 'ROBOT_REACH', {}); print('robot_reach IK:', 'hooked' if r.get('hooked') else 'own solve', r.get('why', '(no hook on this ref)'))" | tee -a $W/tree_stack/PINNED
+ echo "BUILD_DONE $(git -C $W rev-parse --short=9 HEAD)"
