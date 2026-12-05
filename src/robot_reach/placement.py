@@ -34,6 +34,8 @@ The model, all pure numpy:
   own approach axis; with roll or pitch ≠ 0 that is no longer world-down. The map stores every orientation's
   tool +Z, so the subsets are re-picked here:
     - top-down: the sampled approach direction(s) NEAREST to world-down in the base frame, every roll.
+    - top-down, any roll: the same approach, at least one roll (a claw that picks at whatever yaw it can reach;
+      added 2026-12-05 because "every roll" capped bam_fb_v2 at 20 % of a belt it reaches fully).
     - hemisphere: every sampled approach within 90° of world-down (in the base frame), every roll.
     - **Limit, stated, never hidden:** the map samples approaches on rings (UR5e URDF quick map: every 60°),
       so only some tilts have a sampled approach at the world's down. Both kinds need one within
@@ -69,10 +71,11 @@ import numpy as np
 
 from .sampling import Box
 
-KINDS = ("reachable", "top_down", "hemisphere", "dexterous")
-KIND_LABELS = {"reachable": "reachable", "top_down": "top down", "hemisphere": "hemisphere", "dexterous": "dexterous"}
+KINDS = ("reachable", "top_down_any", "top_down", "hemisphere", "dexterous")
+KIND_LABELS = {"reachable": "reachable", "top_down_any": "top down, any roll", "top_down": "top down", "hemisphere": "hemisphere", "dexterous": "dexterous"}
 KIND_MEANINGS = {
     "reachable": "at least one sampled orientation has a checked IK solution",
+    "top_down_any": "straight down (the world's -Z, moved into the base frame), at one sampled roll or more",
     "top_down": "straight down (the world's -Z, moved into the base frame), at every sampled roll",
     "hemisphere": "every sampled approach within 90° of straight down, at every roll",
     "dexterous": "every sampled orientation",
@@ -227,7 +230,7 @@ class ReachGrid:
         err = float(ang.min()) if len(ang) else 0.0
         if kind == "reachable":
             return None, err
-        if kind == "top_down":
+        if kind in ("top_down", "top_down_any"):
             return ang <= err + 1e-4, err
         if kind == "hemisphere":
             return ang <= 90.0 + 1e-4, err
@@ -241,11 +244,16 @@ class ReachGrid:
         if kind != "reachable" and not self.oriented:
             return np.zeros(len(self.positions), bool)  # explicit: a position-only arm claims no orientation
         sel, err = self.subset(kind, approach_base)
-        if kind in ("top_down", "hemisphere") and err > self.approach_tol_deg:
+        if kind in ("top_down_any", "top_down", "hemisphere") and err > self.approach_tol_deg:
             return self.mask("dexterous")
         key = (kind, None if sel is None else sel.tobytes())
         if key not in self._cache:
-            self._cache[key] = self.valid.any(axis=1) if sel is None else self.valid[:, sel].all(axis=1)
+            if sel is None:
+                self._cache[key] = self.valid.any(axis=1)
+            elif kind == "top_down_any":  # WHY (2026-12-05): a claw picks at whatever yaw it can; "every roll" capped bam_fb_v2 at 20 %
+                self._cache[key] = self.valid[:, sel].any(axis=1)
+            else:
+                self._cache[key] = self.valid[:, sel].all(axis=1)
         return self._cache[key]
 
     def levels(self, approach_base=WORLD_DOWN) -> np.ndarray:
@@ -367,7 +375,7 @@ def evaluate(grid: ReachGrid, box_points: np.ndarray, poses: np.ndarray, kind: s
         group = np.zeros(C, np.int64)
         masks = grid.mask(kind)[None]
     else:
-        sel = {"top_down": ang <= error[:, None] + 1e-4, "hemisphere": ang <= 90.0 + 1e-4,
+        sel = {"top_down": ang <= error[:, None] + 1e-4, "top_down_any": ang <= error[:, None] + 1e-4, "hemisphere": ang <= 90.0 + 1e-4,
                "dexterous": np.ones_like(ang, bool)}[kind]
         if kind != "dexterous":  # no sampled approach near the world's down: judged as dexterous (every orientation)
             sel = sel | (error > grid.approach_tol_deg)[:, None]

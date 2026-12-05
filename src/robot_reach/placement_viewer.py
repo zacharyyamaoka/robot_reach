@@ -199,7 +199,8 @@ class PlacementViewer:
         with g.add_folder("What the numbers mean", order=70, expand_by_default=False):
             cols = level_colors()
             kinds = "\n".join(f"- {swatch_html(cols[k])} **{KIND_LABELS[kind]}**: {KIND_MEANINGS[kind]}."
-                              for kind, k in (("reachable", 3), ("top_down", 4), ("hemisphere", 5), ("dexterous", 6)))
+                              for kind, k in (("reachable", 3), ("top_down_any", 3), ("top_down", 4), ("hemisphere", 5),
+                                              ("dexterous", 6)))
             g.add_markdown(
                 "**Coverage**: the share of the box's sample points (a lattice every *Sample step*) that fall in a grid "
                 "voxel of the chosen workspace kind, once moved into the arm's base frame. Nearest voxel: the answer is "
@@ -356,7 +357,7 @@ class PlacementViewer:
                 f"base z {pl.pose[2] * 1000:+.0f} mm · margin {pl.margin:.2f}")
         if not pl.allowed:
             line += "\n\n⚠ The base is inside the box (keep-out): Optimise never picks this."
-        if (self.grid.oriented and self.g_kind.value in ("top_down", "hemisphere")
+        if (self.grid.oriented and self.g_kind.value in ("top_down_any", "top_down", "hemisphere")
                 and pl.approach_error_deg > self.grid.approach_tol_deg):
             line += (f"\n\n⚠ No sampled approach is within {self.grid.approach_tol_deg:.0f}° of the world's down in this tilted "
                      f"base (nearest: {pl.approach_error_deg:.0f}° off): the map has no data for that approach, so "
