@@ -12,6 +12,10 @@ What it shows (Zach, 2026-12-05):
   params with the best pose (coverage first, then the secondary you pick) and lists the distinct options it
   found, best first: click one to apply it.
 - **Workspace kind**: reachable / top down / hemisphere / dexterous, judged against the world's down.
+- **Arm clear of the belt plane** (default on; 2026-12-05, after Optimise drew bam_fb_v2's body through the
+  belt): the box's floor plane, extended, drawn faintly; a box point counts only if the arm reaches it with its
+  body (everything but the tool) at least *Clearance* above that plane. Coverage, the options, the red dots and
+  the drawn arm all use it; the status line gives the drawn body's lowest point against the plane.
 - **Slices**: a plane through the box (its width, length or height axis), one layer of the box's sample points
   at a time (◀ ▶ step through them). On it, the NORMAL reach map, coloured by workspace level as in the reach
   viewer, and a red dot on every box point of that layer the arm does NOT cover. Covered points get no dot.
@@ -43,6 +47,7 @@ from .placement import (
     Search,
     WorkBox,
     arm_posture,
+    body_lowest_z,
     covered_mask,
     default_params,
     optimise,
@@ -52,6 +57,7 @@ from .placement import (
 from .viewer import COLLISION_MESH_RGB, _wxyz, mesh_opacity, mesh_role, model_styles
 
 GAP = (214, 40, 40)
+BELT = (90, 140, 200)
 BOX_EDGE = (120, 128, 140)
 SLICE_EDGE = (30, 30, 36)
 ARM_POSES = ("reaching the box centre", "home", "hidden")
@@ -148,6 +154,14 @@ class PlacementViewer:
                                           hint="Among poses with the same coverage: base highest, lowest, or most margin")
         self.g_kind.on_update(lambda _e: self.refresh())
         self.g_secondary.on_update(lambda _e: self.refresh())
+        body_hint = (grid.body.describe() if grid.body is not None else "no arm body in this result: not checked")
+        self.g_clear = g.add_checkbox("Arm clear of the belt plane", initial_value=True, order=22,
+                                      hint="The box's floor plane, extended: the arm's body (not its tool) stays above it. "
+                                           + body_hint, disabled=grid.body is None)
+        self.g_clearance = g.add_slider("Clearance (mm)", 0, 200, 5, 0, order=23,
+                                        hint="The gap the body keeps above the belt plane", disabled=grid.body is None)
+        self.g_clear.on_update(lambda _e: self.refresh())
+        self.g_clearance.on_update(lambda _e: self.refresh())
 
         with g.add_folder("Base pose (world → base)", order=30):
             r = self.grid.reach_radius
@@ -193,7 +207,7 @@ class PlacementViewer:
         with g.add_folder("Robot", order=60, expand_by_default=False):
             self.g_arm_pose = g.add_dropdown("Arm pose", ARM_POSES, initial_value=ARM_POSES[0])
             self.g_opacity = g.add_slider("Opacity", 0.1, 1.0, 0.05, 1.0)
-        self.g_arm_pose.on_update(lambda _e: self._draw_robot())
+        self.g_arm_pose.on_update(lambda _e: self.refresh())
         self.g_opacity.on_update(lambda _e: self._draw_robot())
 
         with g.add_folder("What the numbers mean", order=70, expand_by_default=False):
@@ -209,7 +223,11 @@ class PlacementViewer:
                 f"{kinds}\n\n**Margin**: over the covered points, the mean share of all {n_or} sampled orientations the arm "
                 "reaches there (1 = every orientation works: far from the workspace's edge).\n\n**Then prefer**: among poses "
                 "with the same coverage, *highest* / *lowest* base, or *most margin*.\n\n**Keep-out**: the base never sits "
-                "inside the box (grown 50 mm).\n\n" + (
+                "inside the box (grown 50 mm).\n\n**Arm clear of the belt plane**: the box's floor plane, extended (blue lines). "
+                "A point counts only if a checked solution reaches it with the arm's body at least *Clearance* above "
+                "it; the tool (the parts that move rigidly with the tool frame) may touch it. "
+                + (grid.body.describe().capitalize() if grid.body is not None else "This result has no arm body: not checked.")
+                + "\n\n" + (
                     "**Tilted base:** the map samples approach directions on rings; with roll or pitch ≠ 0, *top down* and "
                     "*hemisphere* need a sampled approach within 2° of the world's down, else they are judged as *dexterous* "
                     "there (no data for that approach, so the strictest claim); the status line says how far off it is."
@@ -259,16 +277,22 @@ class PlacementViewer:
         self.refresh()
 
     # ================================================================== maths
+    def _floor(self) -> tuple[bool, float]:
+        return bool(self.g_clear.value), float(self.g_clearance.value) / 1000.0
+
     def current(self):
-        return place(self.grid, self.box, self.pose, kind=self.g_kind.value, secondary=self.g_secondary.value, step=self.step)
+        clear, gap = self._floor()
+        return place(self.grid, self.box, self.pose, kind=self.g_kind.value, secondary=self.g_secondary.value, step=self.step,
+                     clear_floor=clear, clearance=gap)
 
     def optimise(self):
         with self.lock:
             self.g_optimise.disabled = True
             self.g_result.content = "*Optimising…*"
             try:
+                clear, gap = self._floor()
                 self.search = optimise(self.grid, self.box, params=self._read_params(), kind=self.g_kind.value,
-                                       secondary=self.g_secondary.value, step=self.step)
+                                       secondary=self.g_secondary.value, step=self.step, clear_floor=clear, clearance=gap)
             finally:
                 self.g_optimise.disabled = False
             s = self.search
@@ -280,7 +304,7 @@ class PlacementViewer:
         self.set_pose(s.best.pose)
 
     def _inputs(self) -> tuple:
-        return (self.box, self.step, self.g_kind.value, self.g_secondary.value)
+        return (self.box, self.step, self.g_kind.value, self.g_secondary.value, self._floor())
 
     def _ties_line(self, s: Search) -> str:
         if s.best.covered == 0:
@@ -346,8 +370,9 @@ class PlacementViewer:
             self.robot.wxyz = tuple(float(v) for v in _wxyz(pose_matrix(self.pose)[:3, :3]))
             self.server.scene.add_line_segments("/box/edges", self.box.edges().astype(np.float32),
                                                 np.array(BOX_EDGE, np.uint8), thickness=1.5, thickness_units="screen")
-            self._draw_status()
+            self._draw_belt()
             self._draw_robot()
+            self._draw_status()  # after the robot: it reports the drawn body's lowest point
             self._draw_slice()
 
     def _draw_status(self):
@@ -363,6 +388,16 @@ class PlacementViewer:
                      f"base (nearest: {pl.approach_error_deg:.0f}° off): the map has no data for that approach, so "
                      f"{KIND_LABELS[self.g_kind.value]} is judged as dexterous here (every sampled orientation). Tilt by a multiple "
                      "of the map's ring step for a true top down.")
+        clear, gap = self._floor()
+        if clear and self.grid.body is None:
+            line += "\n\nBelt plane **not checked**: this result has no arm body."
+        elif getattr(self, "drawn_q", None) is not None and self.grid.body is not None:
+            low = body_lowest_z(self.grid, self.drawn_q, self.pose)
+            floor = self.box.floor_z
+            ok = low >= floor + gap - 1e-9
+            line += (f"\n\n{'✓' if ok else '⚠'} Drawn arm's body: lowest point z **{low * 1000:+.0f} mm**, belt plane "
+                     f"{floor * 1000:+.0f} mm ({(low - floor) * 1000:+.0f} mm{', clearance ' + f'{gap * 1000:.0f} mm' if gap else ''})"
+                     + ("" if clear else " · *belt plane check off*"))
         if self.search is not None and getattr(self, "_search_inputs", None) != self._inputs():
             line += "\n\n*The options below are from before the box / kind / preference changed: Optimise again.*"
         self.g_status.content = line
@@ -371,11 +406,13 @@ class PlacementViewer:
         s = self.server.scene
         which = self.g_arm_pose.value
         q = None
+        self.drawn_q = None
         if self.arm is not None and which != "hidden":
             if which == "home":
                 q = np.asarray(self.arm.meta.get("home", np.zeros(self.arm.dof)), float)
             else:
-                got = arm_posture(self.result, self.grid, self.box, self.pose, self.g_kind.value)
+                clear, gap = self._floor()
+                got = arm_posture(self.result, self.grid, self.box, self.pose, self.g_kind.value, clear_floor=clear, clearance=gap)
                 q = None if got is None else np.asarray(got[0], float)
                 if got is not None:
                     s.add_icosphere("/robot/target", radius=max(self.grid.step * 0.12, 0.008), color=(255, 196, 0),
@@ -385,6 +422,7 @@ class PlacementViewer:
                 s.remove_by_name("/robot/target")
             except Exception:
                 pass
+        self.drawn_q = q
         if q is None:
             for _i, h in self.mesh_handles:
                 h.visible = False
@@ -449,7 +487,8 @@ class PlacementViewer:
             kind = self.g_kind.value
             pts_local = box.local_points(self.step)
             pts = box.to_world(pts_local)
-            covered = covered_mask(grid, pts, self.pose, kind)
+            clear, gap = self._floor()
+            covered = covered_mask(grid, pts, self.pose, kind, floor_z=box.floor_z if clear else None, clearance=gap)
             axis = self._axis()
             T = pose_matrix(self.pose)
             approach_b = T[:3, :3].T @ np.asarray(WORLD_DOWN)
@@ -546,6 +585,22 @@ class PlacementViewer:
                                     position=tuple(float(x) for x in self.box.to_world(centre[None])[0]), cast_shadow=False,
                                     receive_shadow=False)
 
+    def _draw_belt(self):
+        """The belt plane: the box's floor, extended by the arm's reach round the box, as faint blue lines every
+        100 mm. WHY lines, not a translucent sheet: a sheet hid the slice image behind it at grazing views
+        (transparent-on-transparent draw order, seen 2026-12-05)."""
+        if not self.g_clear.value or self.grid.body is None:
+            self._remove("/belt")
+            return
+        r = self.grid.reach_radius
+        hw, hl = self.box.size[0] / 2 + r, self.box.size[1] / 2 + r
+        z = -self.box.size[2] / 2  # box-local floor
+        segs = [[[x, -hl, z], [x, hl, z]] for x in np.arange(-hw, hw + 1e-9, 0.1)]
+        segs += [[[-hw, y, z], [hw, y, z]] for y in np.arange(-hl, hl + 1e-9, 0.1)]
+        world = self.box.to_world(np.asarray(segs, float).reshape(-1, 3)).reshape(-1, 2, 3)
+        self.server.scene.add_line_segments("/belt", world.astype(np.float32), np.array(BELT, np.uint8), thickness=1.0,
+                                            thickness_units="screen")
+
     def _remove(self, name: str):
         try:
             self.server.scene.remove_by_name(name)
@@ -597,6 +652,8 @@ def cli(argv=None) -> int:
     ap.add_argument("--port", type=int, default=8097)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-view", action="store_true", help="optimise x, y, z for every kind, print, exit")
+    ap.add_argument("--belt-off", action="store_true", help="do not keep the arm's body above the box's floor plane")
+    ap.add_argument("--clearance", type=float, default=0.0, help="gap the body keeps above the belt plane, mm")
     a = ap.parse_args(argv)
     from . import load
 
@@ -612,10 +669,15 @@ def cli(argv=None) -> int:
         print(f"{result.arm_info['name']}: box {box.size} m at {box.center}, step {a.step} m, map step {grid.step:.3f} m")
         for kind in KINDS if grid.oriented else ("reachable",):
             for sec in SECONDARY:
-                s = optimise(grid, box, kind=kind, secondary=sec, step=a.step)
+                s = optimise(grid, box, kind=kind, secondary=sec, step=a.step, clear_floor=not a.belt_off,
+                             clearance=a.clearance / 1000)
                 print(f"  {kind:10s} {sec:12s} {s.best.describe()}  ({len(s.ties())} tie(s), {s.seconds:.1f} s)", flush=True)
         return 0
     viewer = PlacementViewer(result, host=a.host, port=a.port, box=box, step=a.step)
+    if a.belt_off:
+        viewer.g_clear.value = False
+    if a.clearance:
+        viewer.g_clearance.value = a.clearance
     if a.kind != "reachable":
         viewer.g_kind.value = a.kind
     viewer.run()

@@ -180,3 +180,128 @@ def test_viewer_builds_and_optimises(ur5e_result):
         viewer.apply_option(0)
     finally:
         viewer.server.stop()
+
+
+# ---------------------------------------------------------------------------------------- arm clear of the belt plane
+from robot_reach.placement import ArmBody, arm_posture, body_lowest_z  # noqa: E402
+from robot_reach.robots import shoulder3  # noqa: E402
+
+H_SH, L1, L2 = 0.10, 0.30, 0.25
+
+
+@pytest.fixture(scope="module")
+def elbow_down():
+    """A yaw + pitch + elbow arm held to ELBOW-DOWN, forward-only postures (elbow 5..150°, shoulder ±90°, yaw ±90°):
+    reaching below its shoulder, the elbow dips under the line to the target, so the belt plane bites."""
+    import dataclasses
+
+    arm = shoulder3(height=H_SH, l1=L1, l2=L2, lower_deg=(-90.0, -90.0, 5.0), upper_deg=(90.0, 90.0, 150.0),
+                    torque_limits=(1e6, 1e6, 1e6))
+    stock_fk = arm.fk
+
+    def fk(q):  # a tool frame that keeps the world's axes (a point tool): only the tip moves rigidly with it
+        T = np.array(stock_fk(q))
+        T[:, :3, :3] = np.eye(3)
+        return T
+
+    # WHY: shoulder3's own tool frame runs along the forearm, so by the generic rule the forearm IS tool there
+    arm = dataclasses.replace(arm, fk=fk)
+    res = rr.analyze(arm, steps_across=16, joint_axes=[])
+    return res, ReachGrid.from_result(res)
+
+
+def _oracle(res, grid, box_points, pose, floor):
+    """Independent truth: per box point, its nearest grid point (argmin over positions) has a stored solution whose
+    base, shoulder and elbow (this test's own forward geometry from q, not ArmBody) are all at or above `floor`."""
+    T = pose_matrix(pose)
+    local = (np.asarray(box_points) - T[:3, 3]) @ T[:3, :3]
+    out = np.zeros(len(local), bool)
+    for n, p in enumerate(local):
+        d = np.linalg.norm(grid.positions - p, axis=1)
+        k = int(np.argmin(d))
+        if d[k] > grid.step * 0.87 or not grid.valid[k].any():  # outside the lattice's voxels
+            continue
+        for _o, _s, q in res.reach.solutions(k):
+            yaw, a = q[0], q[1]
+            elbow = np.array([L1 * np.cos(a) * np.cos(yaw), L1 * np.cos(a) * np.sin(yaw), H_SH + L1 * np.sin(a)])
+            body = np.stack([np.zeros(3), [0, 0, H_SH], elbow]) @ T[:3, :3].T + T[:3, 3]
+            if body[:, 2].min() >= floor - 1e-9:
+                out[n] = True
+                break
+    return out
+
+
+def test_tool_is_found_generically(elbow_down):
+    res, grid = elbow_down
+    assert grid.body.mode == "skeleton"
+    assert grid.body.tool_parts == ["skeleton point 3"]  # the tip; base, shoulder, elbow are body
+    ur = ReachGrid.from_result(rr.analyze(ur5e(), steps_across=6, joint_axes=[]))
+    if ur.body.mode == "meshes":
+        assert "wrist_3_link" in ur.body.tool_parts and "forearm_link" in ur.body.body_parts
+
+
+def test_belt_plane_matches_an_independent_oracle_and_changes_the_answer(elbow_down):
+    res, grid = elbow_down
+    box = WorkBox(size=(0.30, 0.30, 0.10), center=(0.30, 0.0, 0.05))  # floor at z = 0
+    pts = box.points(0.025)
+    changed = False
+    for pose in ([0.0, 0.0, 0.15, 0, 0, 0], [0.0, 0.0, 0.25, 0, 0, 0], [0.05, 0.05, 0.12, 0, 0, 0.3],
+                 [0.0, 0.0, 0.20, 0, np.radians(10.0), 0]):  # on a tilt bucket: exact
+        on = covered_mask(grid, pts, pose, floor_z=box.floor_z)
+        off = covered_mask(grid, pts, pose)
+        truth = _oracle(res, grid, pts, pose, box.floor_z)
+        assert np.array_equal(on, truth), pose
+        assert np.all(on <= off)
+        changed |= on.sum() < off.sum()
+        assert place(grid, box, pose, step=0.025).covered == on.sum()  # evaluate agrees with covered_mask
+        assert place(grid, box, pose, step=0.025, clear_floor=False).covered == off.sum()
+    assert changed  # the plane provably removes points the bare reach map counts
+    # off a tilt bucket the cached value is lowered by radius x angle: never claims more than the truth
+    pose = [0.0, 0.0, 0.20, 0, np.radians(10.2), 0]
+    assert np.all(covered_mask(grid, pts, pose, floor_z=box.floor_z) <= _oracle(res, grid, pts, pose, box.floor_z))
+    # a clearance keeps a gap: 40 mm drops more points
+    assert covered_mask(grid, pts, [0, 0, 0.15, 0, 0, 0], floor_z=0.0, clearance=0.04).sum() < \
+        covered_mask(grid, pts, [0, 0, 0.15, 0, 0, 0], floor_z=0.0).sum()
+
+
+def test_optimum_and_drawn_arm_clear_the_plane(elbow_down):
+    res, grid = elbow_down
+    box = WorkBox(size=(0.30, 0.30, 0.10), center=(0.30, 0.0, 0.05))
+    params = {"x": Param.fixed(0.0), "y": Param.fixed(0.0), "z": Param.free(0.0, 0.6)}
+    on = optimise(grid, box, params=params, secondary="lowest", step=0.025)
+    off = optimise(grid, box, params=params, secondary="lowest", step=0.025, clear_floor=False)
+    assert on.best.floor_checked and not off.best.floor_checked
+    # the truth at the optimiser's own answer
+    assert on.best.covered == _oracle(res, grid, box.points(0.025), on.best.pose, box.floor_z).sum()
+    assert on.best.covered < off.best.covered or on.best.pose[2] > off.best.pose[2] + 1e-9
+    q, _ = arm_posture(res, grid, box, on.best.pose)
+    assert body_lowest_z(grid, q, on.best.pose) >= box.floor_z - 1e-9
+
+
+def test_toggle_off_reproduces_the_old_numbers(ur5e_grid):
+    rng = np.random.default_rng(2)
+    box = WorkBox(size=(0.5, 0.35, 0.15), center=(0.0, 0.0, 0.0))
+    pts = box.points(0.05)
+    poses = np.column_stack([rng.uniform(-0.6, 0.6, (100, 3)), rng.uniform(-np.pi, np.pi, (100, 3))])
+    bare = ReachGrid(ur5e_grid.name, ur5e_grid.positions, ur5e_grid.step, ur5e_grid.valid, ur5e_grid.approach_axes,
+                     ur5e_grid.oriented, ur5e_grid.meta)  # no body: what the module computed before the plane existed
+    for kind in KINDS:
+        a = evaluate(ur5e_grid, pts, poses, kind, box=box)  # floor_z None: off
+        b = evaluate(bare, pts, poses, kind, box=box, floor_z=0.0)  # no body: never checked
+        for x, y in zip(a, b):
+            assert np.array_equal(x, y)
+    s0 = optimise(bare, box, kind="top_down", step=0.05)
+    s1 = optimise(ur5e_grid, box, kind="top_down", step=0.05, clear_floor=False)
+    assert np.array_equal(s0.best.pose, s1.best.pose) and s0.best.covered == s1.best.covered
+
+
+def test_belt_plane_keeps_coverage_monotone_over_nested_kinds(ur5e_grid):
+    rng = np.random.default_rng(3)
+    box = WorkBox(size=(0.5, 0.35, 0.15), center=(0.0, 0.0, 0.075))
+    pts = box.points(0.05)
+    poses = np.column_stack([rng.uniform(-0.5, 0.5, (60, 2)), rng.uniform(0.0, 0.6, 60),
+                             np.radians(rng.choice([0.0, 45.0, 60.0], (60, 2))), rng.uniform(-np.pi, np.pi, 60)])
+    on = np.stack([evaluate(ur5e_grid, pts, poses, kind, keep_out=-1, floor_z=box.floor_z)[0] for kind in KINDS])
+    off = np.stack([evaluate(ur5e_grid, pts, poses, kind, keep_out=-1)[0] for kind in KINDS])
+    assert np.all(np.diff(on, axis=0) <= 0)
+    assert np.all(on <= off) and on.sum() < off.sum()

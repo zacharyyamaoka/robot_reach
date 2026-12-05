@@ -54,8 +54,26 @@ The model, all pure numpy:
   shrinking local random search (lookups are cheap: ~20k poses x the box's points per optimise). The
   refined seeds are the `options` ("multiple options that cover the workspace"), best first.
 - **Keep-out**: the base's origin may not sit inside the box grown by `keep_out` m (default 0.05): the arm
-  is mounted beside, above or below its workspace, never in it. That is the only collision notion here;
-  the arm's own FK/IK codes already carry its self-collision.
+  is mounted beside, above or below its workspace, never in it.
+- **Arm clear of the belt plane** (`clear_floor`, default ON; added 2026-12-05 after Optimise put bam_fb_v2's
+  body THROUGH the belt): the scene is the box's floor plane, extended (the belt / table top the items sit on).
+  A box point counts only if a checked IK solution reaches it (in the kind's orientations) with the arm's BODY
+  at least `clearance` m (default 0) above that plane. The TOOL may touch it (picking at belt level puts the
+  claw tips on the belt): the tool's parts are found generically, as the meshes (or skeleton points) whose pose relative
+  to the tool frame (fk) is constant over a few stored solutions. Everything else is body, the base's own
+  link included (the plane is infinite: a base below it is below the belt).
+  How (`ArmBody`): per stored solution s, the body's points p_k(s) in the base frame (each measured mesh cut to
+  its support points along 64 directions; measured 2026-12-05 against every vertex, the lowest point comes out
+  at most 1.1 mm (bam_fb_v2) / 3.7 mm (UR5e) too high, never too low; the skeleton's points for an arm without
+  meshes, exact: a segment's lowest point is an end). The world z of its lowest point for base
+  pose (R, t) is t_z + min_k R[2,:]·p_k: it depends on roll and pitch only (constant over yaw and x, y), so it is
+  computed once per tilt (one FK pass over every stored solution; level base: once, ever) and cached. Per
+  (grid point, orientation), the best solution's value; per kind, the max over the orientations of an
+  "any" kind (reachable, top down any roll) and the min over an "every" kind. Tilts are bucketed every
+  `TILT_BUCKET_DEG` (0.5°); off a bucket the value is lowered by (farthest body point) x (angle off), so the
+  bucket never over-claims. The arm's own FK/IK codes already carry its self-collision.
+  **Limit:** a pass costs one FK over every stored solution (bam_fb_v2 fine ~3 s, UR5e fine ~15 s), so
+  optimising with roll or pitch free pays that per 0.5° tilt bucket visited; level bases pay it once.
 
 `mounting.py` (the 2026-12-01 planar height sweep over a `PlaneMap`) stays as the 2-D special case for arm
 adapters that only produce a plane; this module supersedes it for any arm with a saved reach result.
@@ -85,6 +103,8 @@ PARAMS = ("x", "y", "z", "roll", "pitch", "yaw")
 ANGLES = ("roll", "pitch", "yaw")
 SECONDARY = ("highest", "lowest", "most margin")
 WORLD_DOWN = (0.0, 0.0, -1.0)
+TILT_BUCKET_DEG = 0.5  # roll / pitch bucket of the body-clearance cache
+SUPPORT_DIRECTIONS = 64  # per mesh, the vertices extreme along this many directions stand in for the mesh
 
 
 # ============================================================================================ geometry
@@ -141,6 +161,11 @@ class WorkBox:
         local = self.to_local(np.atleast_2d(world))
         return np.all(np.abs(local) <= np.asarray(self.size, float) / 2 + grow, axis=-1)
 
+    @property
+    def floor_z(self) -> float:
+        """World z of the box's floor (the belt / table top its items sit on): the box only yaws."""
+        return float(self.center[2] - self.size[2] / 2)
+
     def corners(self) -> np.ndarray:
         """(8, 3) world corners."""
         h = np.asarray(self.size, float) / 2
@@ -152,6 +177,145 @@ class WorkBox:
         c = self.corners()
         pairs = [(a, b) for a in range(8) for b in range(a + 1, 8) if (a ^ b).bit_count() == 1]
         return np.stack([np.stack([c[a], c[b]]) for a, b in pairs])
+
+
+# ============================================================================================ the arm's body
+def _sphere_directions(n: int) -> np.ndarray:
+    """(n, 3) unit directions spread evenly over the sphere (Fibonacci)."""
+    k = np.arange(n) + 0.5
+    z = 1.0 - 2.0 * k / n
+    r = np.sqrt(np.maximum(0.0, 1.0 - z * z))
+    phi = k * np.pi * (3.0 - np.sqrt(5.0))
+    return np.stack([r * np.cos(phi), r * np.sin(phi), z], -1)
+
+
+def _support_points(vertices: np.ndarray, n_dirs: int = SUPPORT_DIRECTIONS) -> np.ndarray:
+    """The vertices that are extreme along `n_dirs` directions: a small stand-in for the mesh's hull (its min
+    along any direction is within ~1.5 % of the mesh's size of the exact one, and never below it)."""
+    v = np.asarray(vertices, float)
+    if len(v) <= n_dirs:
+        return v
+    return v[np.unique(np.argmin(v @ _sphere_directions(n_dirs).T, axis=0))]
+
+
+def _tool_constant(rel: np.ndarray, tol: float = 1e-5) -> np.ndarray:
+    """rel (S, M, ...) poses or points relative to the tool frame over S samples -> (M,) bool: constant."""
+    flat = rel.reshape(rel.shape[0], rel.shape[1], -1)
+    return np.all(np.isfinite(flat), axis=(0, 2)) & (np.abs(flat - flat[:1]).max(axis=(0, 2)) <= tol)
+
+
+@dataclass(eq=False)
+class ArmBody:
+    """The arm's body (everything but the tool) at every stored IK solution, reduced to what placement needs:
+    per base tilt, the lowest body point of the best solution at each (grid point, orientation). Module
+    docstring, "Arm clear of the belt plane"."""
+
+    arm: object
+    pose_of: np.ndarray  # (K,) p * O + o of each stored solution
+    sol_q: np.ndarray  # (K, dof)
+    n_positions: int
+    n_orientations: int
+    samples: int = 6
+    chunk: int = 4096
+
+    def __post_init__(self):
+        arm = self.arm
+        self.pose_of = np.asarray(self.pose_of, np.int64)
+        rng = np.random.default_rng(0)
+        pick = rng.choice(len(self.sol_q), min(self.samples, len(self.sol_q)), replace=False) if len(self.sol_q) else []
+        q = np.asarray(self.sol_q, float)[np.sort(pick)]
+        self.mode = "meshes" if (arm.meshes and arm.mesh_poses is not None) else "skeleton"
+        self.cache: dict = {}
+        self.radius = 0.0  # farthest body point from the base origin seen so far, m
+        if self.mode == "meshes":
+            index = arm.surface_parts()
+            if len(q) >= 2:
+                Tt, _ = arm.forward(q)
+                Tm = np.asarray(arm.mesh_poses(q), float)[:, index]
+                rel = np.einsum("sij,smjk->smik", np.linalg.inv(Tt), Tm)  # tool <- part
+                tool = _tool_constant(rel)
+            else:
+                tool = np.zeros(len(index), bool)
+            self.tool_meshes = [i for i, t in zip(index, tool) if t]
+            self.body_meshes = [i for i, t in zip(index, tool) if not t]
+            self.local = [_support_points(arm.meshes[i].vertices) for i in self.body_meshes]
+            self.tool_parts = sorted({arm.meshes[i].part for i in self.tool_meshes})
+            self.body_parts = sorted({arm.meshes[i].part for i in self.body_meshes})
+        else:
+            if len(q) >= 2:
+                Tt, _ = arm.forward(q)
+                pts = np.asarray(arm.chain(q), float)
+                rel = np.einsum("sji,skj->ski", Tt[:, :3, :3], pts - Tt[:, None, :3, 3])
+                tool = _tool_constant(rel)
+            else:
+                tool = np.zeros(np.asarray(arm.chain(np.zeros((1, arm.dof)))).shape[1], bool)
+            self.body_points = np.flatnonzero(~tool)
+            self.tool_parts = [f"skeleton point {i}" for i in np.flatnonzero(tool)]
+            self.body_parts = [f"skeleton point {i}" for i in self.body_points]
+
+    @classmethod
+    def from_reach(cls, arm, reach) -> ArmBody:
+        return cls(arm, reach.sol_index // reach.n_branches, reach.sol_q, reach.n_positions, reach.n_orientations)
+
+    def describe(self) -> str:
+        return (f"body: {len(self.body_parts)} part(s) ({self.mode}); tool, allowed on the plane: "
+                f"{', '.join(self.tool_parts) or 'none found'}")
+
+    def lowest_points(self, q: np.ndarray, up_base) -> np.ndarray:
+        """(N,) the lowest body point's height along `up_base` (the world's up in the base frame), base origin
+        = 0; -inf where FK fails."""
+        q = np.atleast_2d(np.asarray(q, float))
+        u = np.asarray(up_base, float)
+        if self.mode == "meshes":
+            if not self.body_meshes:
+                return np.zeros(len(q))
+            T = np.asarray(self.arm.mesh_poses(q), float)
+            low = np.full(len(q), np.inf)
+            reach = np.zeros(len(q))
+            for i, v in zip(self.body_meshes, self.local):
+                R, t = T[:, i, :3, :3], T[:, i, :3, 3]
+                w = np.einsum("nji,j->ni", R, u)  # R^T u: the up direction in the mesh's frame
+                low = np.minimum(low, (w @ v.T).min(axis=1) + t @ u)
+                reach = np.maximum(reach, np.linalg.norm(t, axis=1) + float(np.linalg.norm(v, axis=1).max(initial=0.0)))
+        else:
+            pts = np.asarray(self.arm.chain(q), float)[:, self.body_points]
+            low = (pts @ u).min(axis=1) if pts.shape[1] else np.zeros(len(q))
+            reach = np.linalg.norm(pts, axis=2).max(axis=1) if pts.shape[1] else np.zeros(len(q))
+        ok = np.isfinite(low)
+        if ok.any():
+            self.radius = max(self.radius, float(np.nanmax(np.where(ok, reach, 0.0))))
+        return np.where(ok, low, -np.inf)
+
+    def lowest(self, up_base) -> tuple[np.ndarray, np.ndarray]:
+        """(per stored solution (K,), best per (grid point, orientation) (P, O), -inf where none) for the
+        world's up `up_base` in the base frame. Cached by the exact direction."""
+        u = np.asarray(up_base, float)
+        key = tuple(np.round(u, 12))
+        if key not in self.cache:
+            per = np.empty(len(self.sol_q))
+            for a in range(0, len(self.sol_q), self.chunk):
+                per[a:a + self.chunk] = self.lowest_points(self.sol_q[a:a + self.chunk], u)
+            best = np.full(self.n_positions * self.n_orientations, -np.inf)
+            np.maximum.at(best, self.pose_of, per)
+            self.cache[key] = (per, best.reshape(self.n_positions, self.n_orientations))
+        return self.cache[key]
+
+
+def tilt_bucket(roll: np.ndarray, pitch: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Roll, pitch (rad) -> their `TILT_BUCKET_DEG` bucket (rad) and the angle between the world's up in the base
+    frame at the true and the bucket tilt (rad)."""
+    q = np.radians(TILT_BUCKET_DEG)
+    rp = np.stack([np.round(np.asarray(roll, float) / q) * q, np.round(np.asarray(pitch, float) / q) * q], -1)
+    exact = np.stack([np.asarray(roll, float), np.asarray(pitch, float)], -1)
+    u_true, u_bucket = _up_in_base(exact), _up_in_base(rp)
+    angle = np.arccos(np.clip(np.sum(u_true * u_bucket, axis=-1), -1.0, 1.0))
+    return rp, angle
+
+
+def _up_in_base(roll_pitch: np.ndarray) -> np.ndarray:
+    """The world's +Z in the base frame, R[2, :], for R = Rz(yaw) Ry(pitch) Rx(roll) (independent of yaw)."""
+    r, p = roll_pitch[..., 0], roll_pitch[..., 1]
+    return np.stack([-np.sin(p), np.cos(p) * np.sin(r), np.cos(p) * np.cos(r)], -1)
 
 
 # ============================================================================================ the map
@@ -169,6 +333,7 @@ class ReachGrid:
     oriented: bool = True
     meta: dict = field(default_factory=dict)
     approach_tol_deg: float = 2.0  # top-down / hemisphere need a sampled approach this close to the world's down
+    body: ArmBody | None = None  # the arm's body per stored solution (None: no arm, so the belt plane is not checked)
     _cache: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
@@ -187,20 +352,23 @@ class ReachGrid:
 
     # ------------------------------------------------------------------------- producers
     @classmethod
-    def from_reach_map(cls, m, step: float | None = None, name: str | None = None) -> ReachGrid:
+    def from_reach_map(cls, m, step: float | None = None, name: str | None = None, arm=None) -> ReachGrid:
+        """`arm` (the map's own arm) gives the body for the belt-plane check; without it that check is skipped,
+        and says so (`Placement.floor_checked`)."""
         from .overlay import infer_step
 
         return cls(name or m.arm_name, np.asarray(m.positions, float), float(step or infer_step(m.positions)),
                    np.asarray(m.valid_mask, bool), np.asarray(m.orientations.R, float)[:, :, 2], m.task != "position",
                    meta={"n_orientations": int(m.n_orientations), "orientations": m.orientations.describe()
-                         if m.task != "position" else "position only"})
+                         if m.task != "position" else "position only"},
+                   body=None if arm is None else ArmBody.from_reach(arm, m))
 
     @classmethod
     def from_result(cls, result) -> ReachGrid:
         if result.reach is None:
             raise ValueError(f"{result.arm_info['name']}: no reach map (a curve workspace): nothing to place")
         step = (result.config or {}).get("step")
-        return cls.from_reach_map(result.reach, step, result.arm_info["name"])
+        return cls.from_reach_map(result.reach, step, result.arm_info["name"], getattr(result, "arm", None))
 
     # ------------------------------------------------------------------------- lookups
     @property
@@ -256,6 +424,29 @@ class ReachGrid:
                 self._cache[key] = self.valid[:, sel].all(axis=1)
         return self._cache[key]
 
+    def body_low(self, kind: str, approach_base, roll_pitch) -> np.ndarray:
+        """(P,) per grid point, the height (along the world's up, base origin = 0) of the lowest BODY point of the
+        best checked solution the kind allows, for a base tilted by `roll_pitch` (rad; yaw and x, y do not
+        matter): an "any orientation" kind (reachable, top down any roll) takes the max over its orientations,
+        an "every orientation" kind the min. -inf where nothing qualifies. Needs `body`."""
+        if self.body is None:
+            raise ValueError(f"{self.name}: no arm body (build the grid with from_result / arm=...)")
+        up = _up_in_base(np.asarray(roll_pitch, float))
+        sel, err = self.subset(kind, approach_base)
+        if kind in ("top_down_any", "top_down", "hemisphere") and err > self.approach_tol_deg:
+            kind, sel = "dexterous", np.ones(len(self.approach_axes), bool)
+        key = ("low", kind, None if sel is None else sel.tobytes(), tuple(np.round(up, 12)))
+        if key not in self._cache:
+            best = self.body.lowest(up)[1]
+            if sel is None:
+                low = best.max(axis=1)
+            elif kind in ("reachable", "top_down_any"):
+                low = best[:, sel].max(axis=1) if sel.any() else np.full(len(best), -np.inf)
+            else:
+                low = best[:, sel].min(axis=1) if sel.any() else np.full(len(best), -np.inf)
+            self._cache[key] = low
+        return self._cache[key]
+
     def levels(self, approach_base=WORLD_DOWN) -> np.ndarray:
         """(P,) workspace level per grid point (codes.LEVEL_NAMES keys: 0, 3 reachable ... 6 dexterous)."""
         lv = np.where(self.mask("reachable"), 3, 0)
@@ -309,6 +500,9 @@ class Placement:
     kind: str
     secondary: str
     allowed: bool = True  # False: the base's origin is inside the box (keep-out)
+    floor_z: float | None = None  # the belt plane the body must clear (world z, m); None = not asked
+    clearance: float = 0.0  # m the body keeps above it
+    floor_checked: bool = False  # True: the body was checked against it (False with floor_z: the grid has no arm body)
 
     @property
     def coverage(self) -> float:
@@ -329,8 +523,10 @@ class Placement:
     def describe(self) -> str:
         x, y, z = self.pose[:3]
         r, p, w = np.degrees(self.pose[3:])
+        clear = ("" if self.floor_z is None else " · arm clear of the belt plane" if self.floor_checked
+                 else " · belt plane NOT checked (no arm body)")
         return (f"covers {self.coverage * 100:.1f} % ({self.covered}/{self.total}) · base x {x * 1000:+.0f} y {y * 1000:+.0f} "
-                f"z {z * 1000:+.0f} mm · roll {r:+.0f}° pitch {p:+.0f}° yaw {w:+.0f}° · margin {self.margin:.2f}")
+                f"z {z * 1000:+.0f} mm · roll {r:+.0f}° pitch {p:+.0f}° yaw {w:+.0f}° · margin {self.margin:.2f}{clear}")
 
 
 def _keys(covered: np.ndarray, poses: np.ndarray, margin: np.ndarray, secondary: str) -> list[tuple]:
@@ -351,10 +547,13 @@ def _order(covered, poses, margin, secondary) -> np.ndarray:
 
 
 def evaluate(grid: ReachGrid, box_points: np.ndarray, poses: np.ndarray, kind: str = "reachable",
-             approach_world=WORLD_DOWN, box: WorkBox | None = None, keep_out: float = 0.05, chunk_points: int = 3_000_000):
+             approach_world=WORLD_DOWN, box: WorkBox | None = None, keep_out: float = 0.05, chunk_points: int = 3_000_000,
+             floor_z: float | None = None, clearance: float = 0.0):
     """Score many base poses at once. `poses` (C, 6); `box_points` (N, 3) world. Returns (covered (C,) int,
     margin (C,), approach error (C,) deg, allowed (C,) bool). `box` + `keep_out` forbid a base origin inside
-    the box grown by `keep_out` m (allowed False there; covered is still the true count, ranking skips them)."""
+    the box grown by `keep_out` m (allowed False there; covered is still the true count, ranking skips them).
+    `floor_z` (world z of the belt plane; None = off): a point counts only if a solution the kind allows keeps
+    the arm's body at least `clearance` m above `floor_z` (module docstring; skipped when the grid has no body)."""
     poses = np.atleast_2d(np.asarray(poses, float))
     pts = np.asarray(box_points, float)
     C, N = len(poses), len(pts)
@@ -383,6 +582,17 @@ def evaluate(grid: ReachGrid, box_points: np.ndarray, poses: np.ndarray, kind: s
         group = group.reshape(-1)
         rep = [int(np.flatnonzero(group == g)[0]) for g in range(len(uniq))]
         masks = np.stack([grid.mask(kind, approach_b[i]) for i in rep])  # (G, P)
+    check = floor_z is not None and grid.body is not None
+    if check:  # the lowest body point, per (orientation-subset group, tilt bucket): constant over yaw and x, y
+        rp, off = tilt_bucket(poses[:, 3], poses[:, 4])
+        q = np.radians(TILT_BUCKET_DEG)
+        pairs = np.column_stack([group, np.rint(rp / q).astype(np.int64)])
+        _, body_group = np.unique(pairs, axis=0, return_inverse=True)
+        body_group = body_group.reshape(-1)
+        lows = np.stack([grid.body_low(kind, approach_b[i], rp[i]) for i in
+                         (int(np.flatnonzero(body_group == g)[0]) for g in range(body_group.max() + 1))])  # (G2, P)
+        # off a bucket, lower by (farthest body point) x (angle off): the bucket never over-claims
+        need = float(floor_z) + float(clearance) - poses[:, 2] + off * grid.body.radius
     step = max(1, chunk_points // max(N, 1))
     for a in range(0, C, step):
         b = min(C, a + step)
@@ -391,6 +601,8 @@ def evaluate(grid: ReachGrid, box_points: np.ndarray, poses: np.ndarray, kind: s
         hit = idx >= 0
         safe = np.where(hit, idx, 0)
         inside = hit & masks[group[a:b, None], safe]
+        if check:
+            inside &= lows[body_group[a:b, None], safe] >= need[a:b, None]
         covered[a:b] = inside.sum(axis=1)
         m = np.where(inside, grid.margin[safe], 0.0).sum(axis=1)
         margin[a:b] = np.where(covered[a:b] > 0, m / np.maximum(covered[a:b], 1), 0.0)
@@ -399,21 +611,39 @@ def evaluate(grid: ReachGrid, box_points: np.ndarray, poses: np.ndarray, kind: s
 
 
 def place(grid: ReachGrid, box: WorkBox, pose, *, kind: str = "reachable", secondary: str = "highest", step: float = 0.05,
-          approach_world=WORLD_DOWN, keep_out: float = 0.05) -> Placement:
-    """Score one base pose (6,)."""
+          approach_world=WORLD_DOWN, keep_out: float = 0.05, clear_floor: bool = True, clearance: float = 0.0) -> Placement:
+    """Score one base pose (6,). `clear_floor`: the arm's body stays at least `clearance` m above the box's
+    floor plane."""
     pts = box.points(step)
-    cov, mar, err, ok = evaluate(grid, pts, np.asarray(pose, float)[None], kind, approach_world, box, keep_out)
-    return Placement(np.asarray(pose, float), int(cov[0]), len(pts), float(mar[0]), float(err[0]), kind, secondary, bool(ok[0]))
+    floor = box.floor_z if clear_floor else None
+    cov, mar, err, ok = evaluate(grid, pts, np.asarray(pose, float)[None], kind, approach_world, box, keep_out,
+                                 floor_z=floor, clearance=clearance)
+    return Placement(np.asarray(pose, float), int(cov[0]), len(pts), float(mar[0]), float(err[0]), kind, secondary, bool(ok[0]),
+                     floor, float(clearance), floor is not None and grid.body is not None)
 
 
-def covered_mask(grid: ReachGrid, box_points: np.ndarray, pose, kind: str = "reachable", approach_world=WORLD_DOWN) -> np.ndarray:
-    """(N,) bool: which box points (world) the arm covers from this base pose (for drawing the gaps)."""
+def covered_mask(grid: ReachGrid, box_points: np.ndarray, pose, kind: str = "reachable", approach_world=WORLD_DOWN,
+                 floor_z: float | None = None, clearance: float = 0.0) -> np.ndarray:
+    """(N,) bool: which box points (world) the arm covers from this base pose (for drawing the gaps); `floor_z`
+    and `clearance` as in `evaluate`, so the red dots agree with the coverage."""
     T = pose_matrix(pose)
     local = (np.asarray(box_points, float) - T[:3, 3]) @ T[:3, :3]
     idx = grid.lookup(local)
     approach_b = T[:3, :3].T @ np.asarray(approach_world, float)
     m = grid.mask(kind, approach_b)
-    return (idx >= 0) & m[np.where(idx >= 0, idx, 0)]
+    safe = np.where(idx >= 0, idx, 0)
+    out = (idx >= 0) & m[safe]
+    if floor_z is not None and grid.body is not None:
+        out &= _body_clear(grid, kind, approach_b, pose, floor_z, clearance)[safe]
+    return out
+
+
+def _body_clear(grid: ReachGrid, kind: str, approach_b, pose, floor_z: float, clearance: float) -> np.ndarray:
+    """(P,) bool: per grid point, a solution the kind allows keeps the body at least `clearance` m above floor_z."""
+    pose = np.asarray(pose, float)
+    rp, off = tilt_bucket(pose[3], pose[4])
+    low = grid.body_low(kind, approach_b, rp)
+    return pose[2] + low - off * grid.body.radius >= floor_z + clearance
 
 
 @dataclass(frozen=True)
@@ -432,11 +662,14 @@ class Search:
 def optimise(grid: ReachGrid, box: WorkBox, *, params: Mapping[str, Param] | None = None, kind: str = "reachable",
              secondary: str = "highest", step: float = 0.05, approach_world=WORLD_DOWN, keep_out: float = 0.05,
              coarse: int = 4096, seeds: int = 6, samples: int = 256, rounds: int = 10, shrink: float = 0.6,
-             seed: int = 0) -> Search:
+             seed: int = 0, clear_floor: bool = True, clearance: float = 0.0) -> Search:
     """Fill the free params with the best base pose. `params`: name -> `Param` (missing names: fixed at 0;
     None: `default_params`). Coarse grid of about `coarse` poses over the free params, then the best `seeds`
-    distinct cells, each refined `rounds` times by `samples` random poses in a box shrinking by `shrink`."""
+    distinct cells, each refined `rounds` times by `samples` random poses in a box shrinking by `shrink`.
+    `clear_floor` / `clearance`: as in `place`."""
     t0 = time.perf_counter()
+    floor = box.floor_z if clear_floor else None
+    checked = floor is not None and grid.body is not None
     if params is None:
         params = default_params(grid, box)
     ps = [params.get(n, Param.fixed(0.0)) for n in PARAMS]
@@ -457,13 +690,14 @@ def optimise(grid: ReachGrid, box: WorkBox, *, params: Mapping[str, Param] | Non
         poses = np.repeat(base[None], len(free_values), axis=0)
         if free:
             poses[:, free] = free_values
-        cov, mar, err, ok = evaluate(grid, pts, poses, kind, approach_world, box, keep_out)
+        cov, mar, err, ok = evaluate(grid, pts, poses, kind, approach_world, box, keep_out, floor_z=floor, clearance=clearance)
         n_eval += len(poses)
         return poses, np.where(ok, cov, -1), mar, err, ok  # a pose inside the keep-out ranks below every other
 
     if not free:
         poses, cov, mar, err, ok = run(np.zeros((1, 0)))
-        best = Placement(poses[0], max(int(cov[0]), 0), len(pts), float(mar[0]), float(err[0]), kind, secondary, bool(ok[0]))
+        best = Placement(poses[0], max(int(cov[0]), 0), len(pts), float(mar[0]), float(err[0]), kind, secondary, bool(ok[0]),
+                         floor, float(clearance), checked)
         return Search(best, [best], n_eval, time.perf_counter() - t0, ())
 
     d = len(free)
@@ -502,7 +736,8 @@ def optimise(grid: ReachGrid, box: WorkBox, *, params: Mapping[str, Param] | Non
     order = _order(cov, poses, mar, secondary)
     options: list[Placement] = []
     for i in order:
-        pl = Placement(poses[i], max(int(cov[i]), 0), len(pts), float(mar[i]), float(err[i]), kind, secondary, bool(ok[i]))
+        pl = Placement(poses[i], max(int(cov[i]), 0), len(pts), float(mar[i]), float(err[i]), kind, secondary, bool(ok[i]),
+                       floor, float(clearance), checked)
         if not pl.allowed:
             continue
         # two refined seeds that converged to the same place are one option
@@ -511,14 +746,17 @@ def optimise(grid: ReachGrid, box: WorkBox, *, params: Mapping[str, Param] | Non
         options.append(pl)
     if not options:
         i = int(order[0])
-        options = [Placement(poses[i], max(int(cov[i]), 0), len(pts), float(mar[i]), float(err[i]), kind, secondary, bool(ok[i]))]
+        options = [Placement(poses[i], max(int(cov[i]), 0), len(pts), float(mar[i]), float(err[i]), kind, secondary, bool(ok[i]),
+                             floor, float(clearance), checked)]
     return Search(options[0], options, n_eval, time.perf_counter() - t0, tuple(PARAMS[i] for i in free))
 
 
-def arm_posture(result, grid: ReachGrid, box: WorkBox, pose, kind: str = "reachable", approach_world=WORLD_DOWN):
+def arm_posture(result, grid: ReachGrid, box: WorkBox, pose, kind: str = "reachable", approach_world=WORLD_DOWN,
+                clear_floor: bool = True, clearance: float = 0.0):
     """A checked IK solution to draw the arm with: at the covered grid point nearest the box's centre (in the
-    base frame), the working orientation closest to the world's approach. Returns (q, base-frame target
-    position) or None when nothing in the box is covered."""
+    base frame), the working orientation closest to the world's approach. With `clear_floor`, "covered"
+    includes the belt plane and the solution is one whose body clears it (if none at that point does, the one
+    whose body is highest). Returns (q, base-frame target position) or None when nothing in the box is covered."""
     reach = result.reach
     if reach is None:
         return None
@@ -528,6 +766,10 @@ def arm_posture(result, grid: ReachGrid, box: WorkBox, pose, kind: str = "reacha
     pts_b = (box.points(min(box.size) / 4 if min(box.size) > 0 else 0.05) - T[:3, 3]) @ T[:3, :3]
     idx = grid.lookup(pts_b)
     m = grid.mask(kind, approach_b) if grid.oriented or kind == "reachable" else grid.mask("reachable")
+    check = clear_floor and grid.body is not None
+    if check:
+        m = m & _body_clear(grid, kind if grid.oriented or kind == "reachable" else "reachable", approach_b, pose,
+                            box.floor_z, clearance)
     cand = np.unique(idx[(idx >= 0)])
     cand = cand[m[cand]] if len(cand) else cand
     if not len(cand):
@@ -538,5 +780,26 @@ def arm_posture(result, grid: ReachGrid, box: WorkBox, pose, kind: str = "reacha
     sols = reach.solutions(p)
     if not sols:
         return None
+    if check:
+        pose = np.asarray(pose, float)
+        rp, off = tilt_bucket(pose[3], pose[4])
+        lo = p * reach.n_orientations * reach.n_branches
+        a, _ = np.searchsorted(reach.sol_index, [lo, lo + reach.n_orientations * reach.n_branches])
+        low = grid.body.lowest(_up_in_base(rp))[0][a:a + len(sols)] - off * grid.body.radius
+        clear = pose[2] + low >= box.floor_z + clearance
+        if clear.any():
+            sols = [sol for sol, c in zip(sols, clear) if c]
+        else:
+            sols = [sols[int(np.argmax(low))]]
     o = min(sols, key=lambda s: -float(grid.approach_axes[s[0]] @ approach_b))
     return o[2], grid.positions[p]
+
+
+def body_lowest_z(grid: ReachGrid, q, pose) -> float:
+    """World z of the lowest BODY point (tool excluded) of the arm at joints `q` with its base at `pose`: what the
+    belt-plane check measures, for one posture (nan without an arm body)."""
+    if grid.body is None:
+        return float("nan")
+    pose = np.asarray(pose, float)
+    up = _up_in_base(pose[3:5])
+    return float(pose[2] + grid.body.lowest_points(np.asarray(q, float)[None], up)[0])
