@@ -383,6 +383,41 @@ approach within 2° of the world's down, else they are judged as dexterous; the 
 
 The planar mounting-height tool below is the 2-D special case for adapters that only produce a `PlaneMap`.
 
+## Compare robots: finished analyses side by side
+
+`robot_reach.compare` + its own viewer (`compare_viewer.py`, separate from the single-analysis viewer: the input is
+finished analyses, nothing is recomputed). Every robot spawns at its normal base location (the origin) with a transform
+gizmo on its base; ONE **Workspace** selector switches every robot's level together (reachable / top_down / hemisphere /
+dexterous, judged against the world's down as in the placement view); each robot's level is a see-through **shell** in
+its own colour, traced around its voxels (never a convex hull: on the UR5e's hemisphere a hull over-claims +29 % volume);
+a **section plane** cuts the shells away and draws each robot's outline on it; a draggable **work box** gives a robots ×
+levels table of the % of the box each robot covers from where its base is now.
+
+```bash
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach compare out/ur3e out/ur5e out/ur10e
+uv run --project /home/bam/robot_reach python -m robot_reach compare out/ur3e out/ur5e out/ur10e --box 0.6,0.4,0.2 --centre 0.45,0,0.1 --no-view
+```
+
+```python
+cmp = reach.compare(["out/ur3e", "out/ur5e", "out/ur10e"])       # folders or loaded results
+cmp.set_level("hemisphere")                                       # lock step: one level for every robot
+cmp.set_pose("ur10e", (1.2, 0, 0, 0, 0, 0))                       # x, y, z (m), roll, pitch, yaw (rad)
+cmp.volumes()                                                     # {name: m³} on each robot's own grid
+cmp.box_coverage(reach.Box(center=(0.45, 0, 0.1), size=(0.6, 0.4, 0.2)))["ur5e"]   # {level: fraction}
+cmp.display()                                                     # the viewer
+from robot_reach.plots import outline_atlas
+outline_atlas(cmp).savefig("atlas.png")                           # static: levels as columns, top + side + volume
+```
+
+| Lock step: one dropdown, every robot | A base dragged by its gizmo | The work box and its coverage table |
+|---|---|---|
+| ![](docs/media/compare/hemisphere.png) | ![](docs/media/compare/gizmo-dragged.png) | ![](docs/media/compare/box-coverage.png) |
+
+Limit, stated in the viewer: robots on different grids (or grids out of phase, or a base moved off the shared lattice)
+are compared by snapping each world point to the robot's nearest voxel, so an outline's edge can move by up to half
+that robot's voxel; the panel gives each robot's measured worst snap (0 = exact). Volumes and shells are exact to each
+robot's own grid. Point sets will remove the snap later.
+
 ## Mount a planar arm over a belt: the mounting height
 
 `robot_reach.mounting` picks how high to mount an arm over a conveyor so the whole belt is reachable and far

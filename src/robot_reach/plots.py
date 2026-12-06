@@ -297,3 +297,76 @@ def figure_rgb(fig) -> np.ndarray:
     img = np.asarray(fig.canvas.buffer_rgba())[..., :3].copy()
     plt.close(fig)
     return img
+
+
+def outline_atlas(comparison, levels=None, section_y: float = 0.0, title: str | None = None):
+    """The 2-D outline atlas for N finished analyses (a report / PR picture; reports/reach-compare-proposals-2026-12-06.html,
+    proposal 4). Columns = the workspace levels (lock step by construction); rows = TOP view (projection along z: anywhere
+    in the column), SIDE section (the world plane y = `section_y`), and each robot's volume at that level. One outline per
+    robot in its colour, traced around its voxels (`compare.outline_segments`, exact to the shared lattice: never a hull).
+
+    `comparison`: a `robot_reach.compare.Comparison`, or anything `robot_reach.compare(...)` takes. Bases at their poses."""
+    from matplotlib.collections import LineCollection
+    from matplotlib.colors import ListedColormap
+    from matplotlib.lines import Line2D
+
+    from .compare import LEVEL_LABELS, LEVELS, Comparison, compare, outline_segments
+
+    cmp = comparison if isinstance(comparison, Comparison) else compare(comparison, rebuild_arm=False)
+    levels = tuple(levels or LEVELS)
+    plt = _plt()
+    xs, ys, zs = cmp.lattice_axes()
+    step = cmp.step
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    lattice = np.stack([X, Y, Z], -1).reshape(-1, 3)
+    j0 = int(np.argmin(np.abs(ys - section_y)))
+    fig, axs = plt.subplots(3, len(levels), figsize=(4.3 * len(levels), 9.6), squeeze=False,
+                            gridspec_kw={"height_ratios": (1.0, 1.0, 0.42)})
+    order = sorted(cmp.names, key=lambda n: -cmp.volumes("reachable")[n])  # biggest first: the small one draws on top
+    vmax = max(max(cmp.volumes(lv).values()) for lv in levels) or 1.0
+    for col, lv in enumerate(levels):
+        occ = cmp.occupancy(lattice, lv)
+        vols = cmp.volumes(lv)
+        for n in order:
+            g = occ[n].reshape(X.shape)
+            rgb = np.array(cmp.label_rgb(n)) / 255
+            for row, (img, u, v) in enumerate(((g.any(axis=2), xs, ys), (g[:, j0, :], xs, zs))):
+                if not img.any():
+                    continue
+                ax = axs[row, col]
+                extent = (u[0] - step / 2, u[-1] + step / 2, v[0] - step / 2, v[-1] + step / 2)
+                ax.imshow(img.T.astype(float), origin="lower", extent=extent, cmap=ListedColormap([(0, 0, 0, 0), (*rgb, 0.13)]),
+                          vmin=0, vmax=1, interpolation="nearest")
+                seg = outline_segments(img)
+                seg = np.stack([u[0] + seg[..., 0] * step, v[0] + seg[..., 1] * step], -1)
+                ax.add_collection(LineCollection(seg, colors=[rgb], linewidths=1.6))
+        for row, label in ((0, "y (m)"), (1, "z (m)")):
+            ax = axs[row, col]
+            ax.set_aspect("equal")
+            ax.set_xlim(xs[0], xs[-1])
+            ax.set_ylim(*(ys if row == 0 else zs)[[0, -1]])
+            ax.plot([0], [0], "+", color=INK, ms=9)
+            ax.grid(alpha=0.25)
+            ax.set_xlabel("x (m)")
+            if col == 0:
+                ax.set_ylabel(("TOP view (projection)\n" if row == 0 else f"SIDE section, y = {ys[j0]:+.2f} m\n") + label)
+        axs[0, col].set_title(LEVEL_LABELS[lv], fontsize=12)
+        ax = axs[2, col]
+        names = list(cmp.names)
+        ax.barh(range(len(names)), [vols[n] for n in names], color=[np.array(cmp.label_rgb(n)) / 255 for n in names])
+        for k, n in enumerate(names):
+            ax.text(vols[n] + 0.01 * vmax, k, f"{vols[n]:.2f} m³", va="center", fontsize=8, color=INK)
+        ax.set_yticks(range(len(names)), names if col == 0 else [""] * len(names))
+        ax.invert_yaxis()
+        ax.set_xlim(0, vmax * 1.3)
+        ax.set_xlabel("volume (m³), own grid")
+    handles = [Line2D([], [], color=np.array(cmp.label_rgb(n)) / 255, lw=3, label=n) for n in cmp.names]
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.975), ncol=len(handles), frameon=False, fontsize=11)
+    steps = sorted({round(r.step * 1000) for r in cmp.robots.values()})
+    err = max(cmp.edge_error(lattice).values())
+    note = (f"shared lattice {step * 1000:.0f} mm; voxels {', '.join(f'{s} mm' for s in steps)}; worst edge error "
+            f"±{err * 1000:.0f} mm" + (" (exact)" if err < 1e-6 else " (snapped to the nearest voxel)"))
+    fig.suptitle(title or "Reach compared, level by level", y=0.995, fontsize=13, fontweight="bold")
+    fig.text(0.5, 0.004, note, ha="center", fontsize=8, color=MUTED)
+    fig.tight_layout(rect=(0, 0.015, 1, 0.94))
+    return fig
