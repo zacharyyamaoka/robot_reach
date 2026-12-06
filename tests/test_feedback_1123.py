@@ -309,7 +309,8 @@ def test_viewer_show_all_consistency_and_labels(viewer):
     v.g_sweep_n.value = 8
     v._recompute_sweep()
     assert "J1) -30…30°" in v.g_fig_md.content and "8 postures" in v.g_fig_md.content
-    assert "orientations</b> per point" in v.g_ask_res_md.content and "OrientationSet.sample(" in v.g_ask_code.content
+    # Ask here's angle set and Python line now live in the Points panel (2026-12-06): the fields ARE the ReachConfig
+    assert "orientations" in v.g_pts_used.content and "reach.ReachConfig(" in v.g_pts_code.content
 
 
 def test_viewer_robot_model_controls(viewer):

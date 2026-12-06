@@ -240,22 +240,22 @@ def viewer():
 
 
 def test_viewer_settings_card_edit_reset_compute(viewer):
+    """The F2 settings card is the Points panel since 2026-12-06: edit hides the old map, Reset restores it, Compute
+    runs analyze with the panel's ReachConfig."""
     v = viewer
     v.mount("ur5e")
     shown = len(v.visible_index)
-    assert shown > 0 and v.g_set_btns.disabled
-    v.g_set_tilt.value = 60.0
-    v._settings_changed()
-    assert not v.g_set_btns.disabled and len(v.visible_index) == 0 and "was 45" in v.g_set_used.content
-    v._settings_reset()
-    assert v.g_set_btns.disabled and len(v.visible_index) == shown
-    v.g_set_tilt.value = 90.0
-    v._settings_changed()
-    v._compute_workspace()
+    assert shown > 0 and v.g_pts_compute.disabled
+    v.g_tilt.value = 60.0
+    assert not v.g_pts_compute.disabled and len(v.visible_index) == 0 and "Edited" in v.g_pts_used.content
+    v._points_reset()
+    assert v.g_pts_compute.disabled and len(v.visible_index) == shown
+    v.g_tilt.value = 90.0
+    v._compute_points()
     assert v.reach.orientations.resolution()["tilt_step_deg"] == 90.0 and v.result.config["settings"]["orientation"]["tilt_step_deg"] == 90.0
-    assert v.result.reach_config.orientation.tilt_step_deg == 90.0  # the card's values recorded as the ReachConfig
+    assert v.result.reach_config.orientation.tilt_step_deg == 90.0  # the panel's values recorded as the ReachConfig
     assert len(v.result.reach_config.orientation.build()) == v.reach.n_orientations
-    assert v.g_set_btns.disabled and len(v.visible_index) > 0
+    assert v.g_pts_compute.disabled and len(v.visible_index) > 0
 
 
 def test_viewer_legend_list_filter_and_skeleton(viewer):

@@ -141,7 +141,7 @@ its own orientation (`points.pose` / `poses` / `from_interests(as_pose=)` were r
 with one still loads and shows it). Every set goes through the same re-checks as the bubble (`reach.checked_inverse`).
 Generators: `points.bubble` (exactly `analyze()`'s grid), `lattice`, `point`, `from_named_poses` (robot_msgs
 `NamedPose`: its tool position), `from_interests` (a description's points / regions of interest). The viewer's
-Workspace panel gets one checkbox per set. Why it matters, measured on the
+Points panel gets one checkbox per set. Why it matters, measured on the
 UR5e: at the edge of reach the coarse bubble's nearest-voxel answer and a dense 25 mm belt disagree on ~5 % of the belt,
 in both directions (`docs/proposals/point_sets.py`).
 
@@ -166,7 +166,7 @@ one voxel, so every FK point is inside and no IK is spent on corners (UR5e: 1,42
 | dexterous | every sampled orientation |
 
 Nested: each includes the next. All four are masks over one map. The approach direction is yours
-(`OrientationSet.sample(approach=...)`, or the Ask-here box's frame in the viewer).
+(`OrientationSet.sample(approach=...)`, or the Points panel's down direction in the viewer).
 
 **Joint space.** The 2R picture for any pair of joints: **slice** (others held at home) or **sweep**
 (each cell = 48 postures of the other joints, uniform over their full limits or over ranges you pick
