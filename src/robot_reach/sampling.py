@@ -24,6 +24,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from .arm import Arm
+from .generators import orientations as _orientations
+from .generators import points as _points
 
 
 def sample_joints(arm: Arm, n: int, seed: int = 0) -> np.ndarray:
@@ -70,13 +72,7 @@ class Box:
         """Centred grid. WHY expand, never shrink (kept from bam_reach v1, "Grid sampling expands a
         centered box to exact spacing"): each side grows to the next whole number of steps around a
         fixed centre, so an authored box is never clipped. A zero-size side is one layer."""
-        step = np.broadcast_to(np.asarray(step, float), (3,))
-        axes = []
-        for c, s, h in zip(self.center, self.size, step):
-            n = int(np.ceil(s / h - 1e-9)) if s > 0 else 0
-            half = n * h / 2
-            axes.append(c + np.linspace(-half, half, n + 1) if n else np.array([c]))
-        return np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
+        return _points.box_lattice(self.size, step, self.center)
 
     def contains(self, p: np.ndarray, pad: float = 1e-9) -> np.ndarray:
         lo = np.asarray(self.center) - np.asarray(self.size) / 2 - pad
@@ -112,12 +108,8 @@ HULL_DIRECTIONS = 98  # planes of the convex-hull fit (a k-DOP: an outer approxi
 
 
 def _sphere_directions(n: int) -> np.ndarray:
-    """(n, 3) roughly even unit vectors (Fibonacci sphere), deterministic."""
-    i = np.arange(n) + 0.5
-    z = 1 - 2 * i / n
-    r = np.sqrt(np.maximum(0.0, 1 - z * z))
-    phi = np.pi * (3 - np.sqrt(5)) * i
-    return np.stack([r * np.cos(phi), r * np.sin(phi), z], axis=1)
+    """(n, 3) roughly even unit vectors (Fibonacci sphere), deterministic: `generators.orientations.fibonacci_directions`."""
+    return _orientations.fibonacci_directions(n)
 
 
 @dataclass(frozen=True)
@@ -165,30 +157,17 @@ class GridShape:
         return out
 
 
+def _grid_shape(shape: _points.Shape) -> GridShape:
+    """A generators `Shape` as robot_reach's `GridShape` (which keeps a `Box` for the box kind, and describes itself)."""
+    if shape.kind == "box":
+        return GridShape("box", tuple(shape.center), box=Box(tuple(shape.center), tuple(shape.size)))
+    return GridShape(shape.kind, tuple(shape.center), radius=shape.radius, z_range=tuple(shape.z_range), normals=shape.normals,
+                     offsets=shape.offsets)
+
+
 def fit_shapes(points: np.ndarray, pad: float) -> dict[str, GridShape]:
-    """Every candidate shape around `points`, each padded by `pad` (m)."""
-    points = np.asarray(points, float).reshape(-1, 3)
-    lo, hi = points.min(0), points.max(0)
-    box = Box.around(points)
-    padded = Box(box.center, tuple(s + 2 * pad if s > 0 else 0.0 for s in box.size))
-    out = {"box": GridShape("box", tuple(box.center), box=padded)}
-    # sphere: the smallest of the bbox centre, the centroid and a Badoiu-Clarkson minimum-ball estimate
-    centers = [(lo + hi) / 2, points.mean(0)]
-    c = centers[0].copy()
-    for k in range(1, 120):  # step toward the farthest point by 1/(k+1): converges to the minimum ball
-        far = points[int(np.argmax(np.linalg.norm(points - c, axis=1)))]
-        c = c + (far - c) / (k + 1)
-    centers.append(c)
-    best = min(centers, key=lambda cc: float(np.max(np.linalg.norm(points - cc, axis=1))))
-    out["sphere"] = GridShape("sphere", tuple(float(v) for v in best), radius=float(np.max(np.linalg.norm(points - best, axis=1))) + pad)
-    cxy = (lo[:2] + hi[:2]) / 2
-    rho = float(np.max(np.linalg.norm(points[:, :2] - cxy, axis=1)))
-    out["cylinder"] = GridShape("cylinder", (float(cxy[0]), float(cxy[1]), float((lo[2] + hi[2]) / 2)), radius=rho + pad,
-                                z_range=(float(lo[2] - pad), float(hi[2] + pad)))
-    normals = _sphere_directions(HULL_DIRECTIONS)
-    offsets = np.max(points @ normals.T, axis=0) + pad
-    out["hull"] = GridShape("hull", tuple(float(v) for v in (lo + hi) / 2), normals=normals, offsets=offsets)
-    return out
+    """Every candidate shape around `points`, each padded by `pad` (m): `generators.points.fit_shapes`."""
+    return {name: _grid_shape(shape) for name, shape in _points.fit_shapes(points, pad).items()}
 
 
 def fit_grid(points: np.ndarray, step: float, pad: float | None = None, shapes=("box", "sphere", "cylinder", "hull"),
@@ -204,22 +183,10 @@ def fit_grid(points: np.ndarray, step: float, pad: float | None = None, shapes=(
     if box is not None:
         grid = box.grid(step)
         return grid, GridShape("box", tuple(box.center), box=box), {"box": len(grid)}
-    bbox = Box.around(points)
-    lattice = bbox.grid(step)
-    fits = fit_shapes(points, pad)
-    counts, kept = {}, {}
-    for name in shapes:
-        shape = fits[name]
-        if not np.all(shape.contains(points)):  # cannot happen by construction; never trade truth for points
-            continue
-        keep = lattice if name == "box" else lattice[shape.contains(lattice)]
-        counts[name], kept[name] = len(keep), keep
-    # WHY ties go to the earlier (simpler) shape: the box is v1's answer and is easiest to read.
-    name = min(counts, key=lambda k: (counts[k], shapes.index(k)))
-    return kept[name], fits[name], counts
+    positions, shape, counts = _points.fit_lattice(points, step, pad=pad, shapes=tuple(shapes))
+    return positions, _grid_shape(shape), counts
 
 
 def voxel_keys(points: np.ndarray, step: float, origin: np.ndarray | None = None) -> np.ndarray:
-    """(N, 3) integer voxel indices."""
-    origin = np.zeros(3) if origin is None else origin
-    return np.floor((points - origin) / step + 0.5).astype(np.int64)
+    """(N, 3) integer voxel indices: `generators.points.voxel_keys`."""
+    return _points.voxel_keys(points, step, origin)

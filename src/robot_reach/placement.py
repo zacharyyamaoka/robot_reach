@@ -110,14 +110,10 @@ SUPPORT_DIRECTIONS = 64  # per mesh, the vertices extreme along this many direct
 # ============================================================================================ geometry
 def rpy_matrices(rpy: np.ndarray) -> np.ndarray:
     """(..., 3) roll, pitch, yaw (rad) -> (..., 3, 3), R = Rz(yaw) Ry(pitch) Rx(roll) (URDF)."""
+    from robot_msgs.geometry.rotations import euler_to_matrix  # bit-identical to the copy that lived here
+
     rpy = np.asarray(rpy, float)
-    r, p, y = rpy[..., 0], rpy[..., 1], rpy[..., 2]
-    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
-    R = np.empty(rpy.shape[:-1] + (3, 3))
-    R[..., 0, 0], R[..., 0, 1], R[..., 0, 2] = cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr
-    R[..., 1, 0], R[..., 1, 1], R[..., 1, 2] = sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr
-    R[..., 2, 0], R[..., 2, 1], R[..., 2, 2] = -sp, cp * sr, cp * cr
-    return R
+    return euler_to_matrix(rpy[..., 0], rpy[..., 1], rpy[..., 2])
 
 
 def pose_matrix(pose) -> np.ndarray:
@@ -145,7 +141,9 @@ class WorkBox:
     def local_points(self, step: float) -> np.ndarray:
         """(N, 3) sample points in the box's own frame (origin at its centre): `Box.grid`, which grows each
         side to a whole number of steps, never clips it."""
-        return Box((0.0, 0.0, 0.0), tuple(float(s) for s in self.size)).grid(step)
+        from .generators.points import box_lattice
+
+        return box_lattice(tuple(float(s) for s in self.size), step)
 
     def points(self, step: float) -> np.ndarray:
         """(N, 3) sample points in the world."""
@@ -181,12 +179,11 @@ class WorkBox:
 
 # ============================================================================================ the arm's body
 def _sphere_directions(n: int) -> np.ndarray:
-    """(n, 3) unit directions spread evenly over the sphere (Fibonacci)."""
-    k = np.arange(n) + 0.5
-    z = 1.0 - 2.0 * k / n
-    r = np.sqrt(np.maximum(0.0, 1.0 - z * z))
-    phi = k * np.pi * (3.0 - np.sqrt(5.0))
-    return np.stack([r * np.cos(phi), r * np.sin(phi), z], -1)
+    """(n, 3) unit directions spread evenly over the sphere (Fibonacci): `generators.orientations.fibonacci_directions`
+    (this copy had drifted from sampling's by 2e-14; one copy now)."""
+    from .generators.orientations import fibonacci_directions
+
+    return fibonacci_directions(n)
 
 
 def _support_points(vertices: np.ndarray, n_dirs: int = SUPPORT_DIRECTIONS) -> np.ndarray:
