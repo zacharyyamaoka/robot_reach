@@ -1,0 +1,70 @@
+# The docs: an example gallery (docs proposal P1, accepted 2026-12-06). Every page under Examples is ONE runnable script
+# in examples/, executed while the site builds: its code, what it printed, its figures, then the viewer's 3-D scene.
+#
+#   uv run --isolated --python 3.13 --with-editable packages/robot_geometry_utils --with-editable ".[docs]" mkdocs build --strict
+#
+# WHY Python 3.13: mkdocs-gallery 0.10.4 (latest, 2026-12) still calls ast.Str, removed in 3.14.
+# WHY --strict: an example that raises fails the build, so the docs cannot rot (CI builds them on every push).
+# Published under https://zacharyyamaoka.github.io/robot_reach/docs/ ; the hand-built landing page stays the site's home.
+site_name: robot_reach docs
+site_url: https://zacharyyamaoka.github.io/robot_reach/docs/
+site_description: Reachability of any robot arm from FK and IK passed in as pure functions; one runnable example per page.
+repo_url: https://github.com/zacharyyamaoka/robot_reach
+repo_name: zacharyyamaoka/robot_reach
+edit_uri: blob/main/docs/pages/  # must end in docs_dir: mkdocs-gallery rewrites it to the example's source
+docs_dir: docs/pages
+site_dir: out/docs_site
+use_directory_urls: true  # mkdocs-gallery writes its image links for directory URLs
+# mkdocs-gallery's own bookkeeping next to the generated pages: not for the site
+exclude_docs: |
+  *_codeobj.pickle
+  *.py.md5
+  mg_execution_times.md
+copyright: MIT · Zach Yamaoka · <a href="https://zacharyyamaoka.github.io/robot_reach/">landing page</a>
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-night, name: Dark}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-sunny, name: Light}
+  font: {text: Inter, code: JetBrains Mono}
+  features: [navigation.sections, navigation.footer, navigation.top, content.code.copy, search.suggest]
+  icon: {repo: fontawesome/brands/github}
+extra_css: [assets/extra.css]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+hooks: [docs/hooks.py]
+plugins:
+  - search
+  - gallery:
+      examples_dirs: examples
+      gallery_dirs: docs/pages/examples
+      # WHY every file: the default runs only plot_*.py; here every script is a page and every page runs.
+      filename_pattern: "\\.py$"
+      within_subsection_order: FileNameSortKey
+      # WHY no custom scraper: the matplotlib figures come through the stock scraper, the viewer's scene through
+      # the stock capture_repr (robot_reach.embed.Scene has a _repr_html_).
+      image_scrapers: [matplotlib]
+      abort_on_example_error: true
+      download_all_examples: false
+      remove_config_comments: true
+nav:
+  - Home: index.md
+  - What it does (and doesn't): scope.md
+  - Examples: examples
+  - How it fits together: diagram.md
+  - API reference: api.md

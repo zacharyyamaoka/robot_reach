@@ -1,0 +1,67 @@
+# The docs (mkdocs.yml): the example gallery runs every examples/*.py while it builds, so this job IS the docs' test.
+# `--strict` + abort_on_example_error: an example that raises, or a page link that breaks, fails the build.
+# On a push to main the built site is deployed to gh-pages under docs/ (https://zacharyyamaoka.github.io/robot_reach/docs/);
+# the landing page at the branch's root is published by site/publish_pages.py and left as it is here. No secrets: the
+# workflow's own GITHUB_TOKEN pushes.
+name: docs
+on: [push, pull_request]
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: install (Python 3.13)
+        # WHY 3.13: mkdocs-gallery 0.10.4 still calls ast.Str, removed in Python 3.14.
+        # robot-msgs >= 0.23.0 is on robot_msgs main, not yet on PyPI; robot-geometry-utils is this repo's own package.
+        run: |
+          uv venv --python 3.13 .venv
+          uv pip install --no-sources "robot-msgs @ git+https://github.com/zacharyyamaoka/robot_msgs@main" \
+            -e packages/robot_geometry_utils -e ".[docs]"
+      - name: build the docs (runs every example)
+        run: .venv/bin/python -m mkdocs build --strict
+        env:
+          MPLBACKEND: Agg
+      - name: every page has its scene
+        run: .venv/bin/python docs/check_built.py out/docs_site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: out/docs_site
+          include-hidden-files: true
+          retention-days: 14
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs-site
+          path: docs_site
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+      - name: replace docs/ on gh-pages, keep the landing page
+        run: |
+          rm -rf pages/docs
+          cp -a docs_site pages/docs
+          touch pages/.nojekyll
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs .nojekyll
+          if git diff --cached --quiet; then echo "docs unchanged"; exit 0; fi
+          git commit -q -m "docs: built from main ${GITHUB_SHA::7}"
+          git push origin HEAD:gh-pages

@@ -266,6 +266,24 @@ def figures(result) -> dict[str, object]:
     return out
 
 
+def figure(result, name: str):
+    """ONE of `figures(result)` by name, without drawing the others. WHY: `figures` makes every picture, and a caller
+    that keeps one leaves the rest open (a docs page or a notebook then shows them all)."""
+    tl = result.arm_info.get("torque_limits")
+    names = result.arm_info["joint_names"]
+    limits = np.stack([result.arm_info["lower"], result.arm_info["upper"]], axis=1).astype(float)
+    for jm in result.joint_maps:
+        if figure_name(jm) == name:
+            return joint_line_figure(jm, torque_limits=tl) if len(jm.axes) == 1 else joint_map_figure(jm, joint_names=names, limits=limits)
+    if name == "joint ranges":
+        return ranges_figure(result.ranges, result.arm_info["name"])
+    if name == "Cartesian plane: IK solutions" and result.reach is not None and result.reach.task == "position" \
+            and np.ptp(result.reach.positions[:, 1]) == 0:
+        return plane_figure(result)
+    known = [figure_name(jm) for jm in result.joint_maps] + ["joint ranges"]
+    raise KeyError(f"no figure {name!r}; this result has {known}")
+
+
 def figure_name(jm) -> str:
     """The Picture dropdown's name for a joint map: ``"shoulder_lift_joint (J2) × elbow_joint (J3): sweep"``."""
     if len(jm.axes) == 1:

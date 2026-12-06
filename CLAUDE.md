@@ -16,6 +16,11 @@ BAM Reach v2 (project note: ~/zach_brain/PROJECT - BAM Reach.md). Read README.md
 - overlay.py must keep working on viser 1.0.16 AND 1.1.1: no viser imports, only calls present in both.
 - Angles shown to humans in degrees; data in radians, SI.
 - Verify viewer changes with the headless-viser skill (real browser), not only tests/test_viewer.py.
+- Docs = `mkdocs.yml` + `examples/NN_*.py` (mkdocs-gallery): one runnable script per page, executed by every build
+  (CI: .github/workflows/docs.yml, Python 3.13; it deploys to gh-pages docs/ on main). A page's last line is
+  `robot_reach.embed.embed(...)`: the REAL viewer's scene recorded, never a re-drawing. Build locally:
+  `uv run --isolated --python 3.13 --with "robot-msgs @ git+https://github.com/zacharyyamaoka/robot_msgs@main" --with-editable packages/robot_geometry_utils --with-editable ".[docs]" mkdocs build --strict`.
+  WHY (docs proposal P1, accepted 2026-12-06): "each page 1 use case, the code that runs, then the viser viewer output".
 - Host: when the robot loop is live, ≤2 worker processes, `taskset -c 2-5,16,17`.
 - Arm-specific adapters (bam_fb_v2: bam_ws `docs/robot_reach_bam_fb_v2/`) live with the arm, never here.
 - `packages/robot_geometry_utils/` is its own distribution (own pyproject, tests: `pytest packages/robot_geometry_utils/tests`),

@@ -1,6 +1,9 @@
 # robot_reach — BAM Reach v2
 
 **Landing page: https://zacharyyamaoka.github.io/robot_reach/** (quickstart with its real output and the viewer, recorded from the running viewer).
+**Docs: https://zacharyyamaoka.github.io/robot_reach/docs/**: an example gallery, one runnable script per page
+(`examples/`), from a 1-DOF pendulum to your own arm; each page shows the code, its output, its figures and the
+viewer's 3-D scene, and CI executes every one of them on each push (`mkdocs.yml`, Python 3.13).
 
 Reachability of any arm, in **Cartesian space** and **joint space**, from FK and IK passed in as
 pure functions. Compute once, save the result, look at it in viser any time later.

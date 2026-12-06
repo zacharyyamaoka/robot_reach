@@ -38,6 +38,11 @@ plot = ["matplotlib>=3.8"]
 # viser-3d-viewer itself is not on PyPI, so it is a dev-only group below: viewer.py imports it lazily and fall back to plain viser without the house chrome.
 viz = ["viser==1.1.1", "matplotlib>=3.8", "trimesh"]
 test = ["pytest>=8", "matplotlib>=3.8", "viser==1.1.1"]
+# The example gallery (mkdocs.yml): every examples/*.py is executed while the site builds. WHY mkdocs-gallery and not
+# Sphinx: docs proposal P1, accepted 2026-12-06 (one runnable script per page, the viewer's scene embedded). Build on
+# Python 3.13: mkdocs-gallery 0.10.4 still calls ast.Str, gone in 3.14. pycollada: the UR URDF's .dae visual meshes.
+docs = ["mkdocs>=1.6.1", "mkdocs-material>=9.5", "mkdocs-gallery>=0.10.4", "viser==1.1.1", "matplotlib>=3.8", "trimesh",
+        "pycollada"]
 
 [project.urls]
 Homepage = "https://github.com/zacharyyamaoka/robot_reach"
