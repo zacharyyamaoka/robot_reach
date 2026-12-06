@@ -114,8 +114,8 @@ OUTER = Diagram(
              var="picks"),
         Node("msgs", "Pose · JointState", "robot_msgs.geometry.Pose", "robot_msgs, one per sample", "msg",
              annot="list[Pose]", var="poses"),
-        Node("pointset", "PointSet", "robot_reach.points.PointSet", "named positions × the ONE orientation set; a pose: its own",
-             annot="list[PointSet]", var="sets"),
+        Node("pointset", "PositionSet", "robot_reach.points.PositionSet", "named positions; every orientation asked at each",
+             annot="list[PositionSet]", var="sets"),
         Node("setresult", "ReachResult", "robot_reach.analyze.ReachResult", "+ one ReachMap per named set: result.points[name]",
              var="result"),
         Node("moresets", "ReachResult", "robot_reach.analyze.ReachResult", "a NEW result with one more set; the old one untouched",
@@ -138,8 +138,12 @@ OUTER = Diagram(
             Edge("robot", "arm", "urdf.arm_from_description(description, tip)", "robot_reach.urdf.arm_from_description",
                  'urdf.arm_from_description(description, "tool0")', "or urdf.arm_from_urdf(path, tip), Arm(fk=, ik=), ur5e()",
                  also=("robot_reach.urdf.arm_from_urdf", "robot_reach.robots.ur5e")),
-            Edge("arm", "result", "analyze(arm)", "robot_reach.analyze.analyze", "reach.analyze(arm)",
-                 "FK cloud → fitted grid → IK everywhere → re-check → levels (one level in)"),
+            Edge("arm", "result", "analyze(arm, config)", "robot_reach.analyze.analyze", "reach.analyze(arm, config)",
+                 "FK cloud → fitted grid → IK everywhere → re-check → levels (one level in); config recorded",
+                 also=("robot_reach.analyze.ReachResult.reach_config",)),
+        ), given=(
+            Given("config", "ReachConfig", "reach.ReachConfig(step=(0.05, 0.05, 0.05), n_fk=20_000)", "robot_reach.config.ReachConfig",
+                  "voxel step per axis, grid shape, joint maps, orientation recipe; ReachConfig() = the defaults", at=1),
         )),
         Lane("Store and view", "result", (
             Edge("result", "folder", ".save(folder)", "robot_reach.analyze.ReachResult.save", 'result.save("out/ur5e")',
@@ -165,9 +169,10 @@ OUTER = Diagram(
             Given("belt", "Box", "reach.Box(center=(0.45, 0.0, 0.05), size=(0.30, 0.40, 0.10))", "robot_reach.sampling.Box",
                   "any zone with contains(points): Box, Cylinder"),
         )),
-        Lane("Named point sets", "arm", (
-            Edge("arm", "setresult", "analyze(arm, points=sets)", "robot_reach.analyze.analyze", "reach.analyze(arm, points=sets)",
-                 "every set through the one engine, the same orientation set; saved as sets/<name>.reach.npz",
+        Lane("Named position sets", "arm", (
+            Edge("arm", "setresult", "analyze(arm, positions=, orientations=)", "robot_reach.analyze.analyze",
+                 "reach.analyze(arm, positions=sets, orientations=orientations)",
+                 "every orientation at every position of every set; saved as sets/<name>.reach.npz",
                  also=("robot_reach.analyze.ReachResult.points", "robot_reach.points.point", "robot_reach.points.bubble",
                        "robot_reach.points.from_interests", "robot_reach.points.from_named_poses"),
                  side="pointset"),
@@ -177,8 +182,10 @@ OUTER = Diagram(
             Edge("moresets", "setws", '.workspace("belt")', "robot_reach.analyze.ReachResult.workspace", 'more.workspace("belt")',
                  "the belt's own voxel; .top_down.sample(n, rng) as above"),
         ), given=(
-            Given("sets", "list[PointSet]", '[points.lattice("belt", belt, step=0.025), points.pose("pick/01", tool_pose)]',
-                  "robot_reach.points.lattice", "generators: lattice, point, pose, bubble, from_interests, from_named_poses"),
+            Given("sets", "list[PositionSet]", '[points.lattice("belt", belt, step=0.025), points.point("drop_bin", (0.30, -0.45, 0.30))]',
+                  "robot_reach.points.lattice", "generators: lattice, point, bubble, from_interests, from_named_poses"),
+            Given("orientations", "OrientationSet", "reach.OrientationSet.sample(down=(0.0, 0.0, -1.0))",
+                  "robot_reach.orientations.OrientationSet.sample", "one set for every position; a new set = a new analysis"),
         )),
         Lane("Place the base", "result", (
             Edge("result", "grid", "ReachGrid.from_result(result)", "robot_reach.placement.ReachGrid.from_result",
@@ -224,7 +231,7 @@ OUTER = Diagram(
 # One level in: what analyze() runs (analyze.py), in its order, with its own names.
 INNER = Diagram(
     name="inner",
-    preamble="def analyze(arm: Arm, *, step: float, n_fk: int, joint_axes) -> ReachResult:",
+    preamble="def analyze(arm: Arm, config: ReachConfig) -> ReachResult:",
     indent="    ",
     width=66,
     nodes=(
@@ -243,10 +250,10 @@ INNER = Diagram(
     ),
     lanes=(
         Lane("1. FK cloud -> 2. reach map", None, (
-            Edge("arm", "cloud", "fk_cloud(arm, n_fk)", "robot_reach.sampling.fk_cloud", "fk_cloud(arm, n_fk)",
+            Edge("arm", "cloud", "fk_cloud(arm, config.n_fk)", "robot_reach.sampling.fk_cloud", "fk_cloud(arm, config.n_fk)",
                  "bounds the grid: nobody guesses an extent"),
-            Edge("cloud", "positions", "fit_grid(cloud.points, step)", "robot_reach.sampling.fit_grid",
-                 "fit_grid(cloud.points, step)[0]", "the lattice kept inside the tightest fitted shape",
+            Edge("cloud", "positions", "fit_grid(cloud.points, config.step)", "robot_reach.sampling.fit_grid",
+                 "fit_grid(cloud.points, config.step)[0]", "the lattice (a step per axis) kept inside the tightest fitted shape",
                  also=("robot_reach.sampling.FKCloud.points",)),
             Edge("positions", "map", "reach_map(arm, positions, orientations)", "robot_reach.reach.reach_map",
                  "reach_map(arm, positions, orientations)",
@@ -256,12 +263,12 @@ INNER = Diagram(
                        "robot_reach.reach.checked_inverse"),
                  side="orientations"),
         ), given=(
-            Given("orientations", "OrientationSet", "OrientationSet.sample()", "robot_reach.orientations.OrientationSet.sample",
-                  "one set, shared by every grid point", at=2),
+            Given("orientations", "OrientationSet", "config.orientation.build()", "robot_reach.config.OrientationConfig.build",
+                  "one set, shared by every grid point; its down direction fixes top-down", at=2),
         )),
         Lane("3. joint maps", "arm", (
             Edge("arm", "joint_maps", "joint_map(arm, axes, mode)", "robot_reach.joint_space.joint_map",
-                 '[joint_map(arm, axes, mode=m) for axes in joint_axes for m in ("slice", "sweep")]',
+                 '[joint_map(arm, axes, mode=m) for axes in config.joint_axes for m in ("slice", "sweep")]',
                  "per joint pair; a 1-DOF arm gets a line with its torque"),
         )),
         Lane("4. joint ranges", "map", (

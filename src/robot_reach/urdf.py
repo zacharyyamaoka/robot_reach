@@ -924,7 +924,7 @@ def chains(urdf_or_desc) -> list[tuple[str, str, int]]:
 
 
 def analyze_chains(source, tips=None, *, floor_z: float | None = None, quick: bool = True, arm_kw: dict | None = None,
-                   **analyze_kw) -> dict:
+                   config=None, **analyze_kw) -> dict:
     """Reachability of every kinematic chain of a robot (Zach's 2026-11-19 pipeline, step 5: "with
     1 click I can see the reachability map and the workspace of the different kinematic chains").
 
@@ -953,13 +953,17 @@ def analyze_chains(source, tips=None, *, floor_z: float | None = None, quick: bo
             arm = arm_from_description(source, tip, base, **akw)
         else:
             arm = arm_from_urdf(source, tip, base, **akw)
+        from .config import ReachConfig
+
         kw = dict(analyze_kw)
+        fields = {k: kw.pop(k) for k in list(kw) if k in ReachConfig.__dataclass_fields__}
+        cfg = (config or ReachConfig()).replace(floor_z=floor_z, **fields)
         if quick:
             if arm.task != "position":
                 kw.setdefault("orientations", OrientationSet.sample(tilt_step_deg=60.0, n_rolls=4))
-            if "step" not in kw and "box" not in kw and "steps_across" not in kw:
-                kw["step"] = _quick_step(arm)
-        results[f"{tip} ({dof} DOF)"] = analyze(arm, floor_z=floor_z, **kw)
+            if cfg.step is None and cfg.box is None and cfg.steps_across is None:
+                cfg = cfg.replace(step=_quick_step(arm))
+        results[f"{tip} ({dof} DOF)"] = analyze(arm, cfg, **kw)
     return results
 
 

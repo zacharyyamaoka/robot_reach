@@ -5,11 +5,17 @@ view the results in viser. Reachmap.display()"; kept from v1, "Reach computation
 of visualization"): the result is plain arrays on disk, so a viewer, a report, a notebook or
 another package reads the same numbers, and nothing recomputes to look.
 
-Named point sets (2026-12-06, docs/proposals/point-sets-2026-12-06.md, option B): `analyze(arm, points=[...])` also
-asks every named `points.PointSet` (a dense belt lattice, a drop point, exact poses) with the same engine and the
-same orientation set, one `ReachMap` each (`result.points[name]`; "bubble" is `result.reach`). Saved additively as
-`sets/<name>.reach.npz`, indexed in result.json's "point_sets"; a folder saved before point sets loads with the
-bubble alone, and the files that existed before are unchanged, so the schema string stays v3.
+The contract (2026-12-06, lane A): `analyze(arm, config)` takes ONE `ReachConfig` (how to compute: voxel step per
+axis, grid shape or your generator, FK samples, joint maps, orientation recipe), and optionally explicit inputs:
+`positions=` (a `PositionSet`, or several named ones) and `orientations=` (ONE `OrientationSet`). Every orientation
+is asked at every position of every set; "bubble" (`result.reach`) is the arm's own fitted grid, the other sets are
+`result.points[name]`, saved as `sets/<name>.reach.npz`. The config is recorded in result.json ("reach_config") and
+read back by `load` as `result.reach_config`. The old keyword arguments (`step=`, `n_fk=`, ..., `points=`) still work
+for one release, with a DeprecationWarning.
+
+Saved results stay readable forever: result.v1-v3 load through `_upgrade_result` (a v1-v3 config becomes a
+`ReachConfig` by `ReachConfig.from_legacy`; a v3 "pose" set keeps its own saved orientation, read-only), and the
+committed files in tests/fixtures/saved/ (written by the previous code) are loaded by tests/test_saved_formats.py.
 """
 
 from __future__ import annotations
@@ -20,27 +26,35 @@ import importlib.util
 import json
 import sys
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from . import schema as _schema
 from .arm import Arm
 from .codes import LEVEL_NAMES, Code
+from .config import OrientationConfig, ReachConfig
 from .joint_space import JointMap, JointRanges, joint_map, joint_ranges
 from .orientations import OrientationSet
 from .reach import ReachMap, reach_map
-from .points import BUBBLE, PointSet, flatten, grid_for_cloud
+from .points import BUBBLE, PositionSet, flatten, grid_for_cloud
 from .sampling import Box, fk_cloud, sample_joints
 
-RESULT_SCHEMA = "robot_reach.result.v3"
+RESULT_VERSION = 4
+RESULT_SCHEMA = _schema.name("result", RESULT_VERSION)
 # v2 (2026-11-23): a sweep also saves `uniform` (every posture had the cell's code), the ranges the
 # other joints were sampled over and the samples per cell. v1 still loads; those fields read as unknown.
 # v3 (2026-11-23, round 2): config["settings"] records everything the reach map was computed with (grid
 # step, grid shape, lattice, orientation steps), the grid is kept inside the tightest shape, joint-range
 # histograms use 10° bins, and the reach map tags IK configurations. v1/v2 still load (`settings_of`).
-READABLE_SCHEMAS = ("robot_reach.result.v1", "robot_reach.result.v2", RESULT_SCHEMA)
+# v4 (2026-12-06, the core contract): config["reach_config"] is the `ReachConfig` the result was computed with,
+# settings["step_xyz_m"] the per-axis voxel step, and every named set is a position set asked the ONE orientation set
+# (no "pose" sets). v1-v3 load through `_upgrade_result`.
+READABLE_SCHEMAS = tuple(_schema.name("result", v) for v in range(1, RESULT_VERSION + 1))
 GRID_SHAPES = ("box", "sphere", "cylinder", "hull")
+_UNSET = object()  # a deprecated keyword the caller did not pass
 
 
 @dataclass(eq=False)
@@ -56,8 +70,9 @@ class ReachResult:
     timings: dict
     arm: Arm | None = None  # live functions; None when loaded and the arm cannot be rebuilt
     path: Path | None = field(default=None)
-    point_sets: dict[str, PointSet] = field(default_factory=dict)  # every named set but the bubble, in order
+    point_sets: dict[str, PositionSet] = field(default_factory=dict)  # every named set but the bubble, in order
     set_maps: dict[str, ReachMap] = field(default_factory=dict)  # each one's ReachMap, same keys
+    reach_config: ReachConfig | None = None  # how it was computed (read back from result.json; upgraded for v1-v3)
 
     # ------------------------------------------------------------------ named point sets
     @property
@@ -67,10 +82,12 @@ class ReachResult:
         out.update(self.set_maps)
         return out
 
-    def point_set(self, name: str) -> PointSet:
-        """The named set itself (positions, `source`, a pose's own orientation); "bubble" is rebuilt from the grid."""
+    def point_set(self, name: str) -> PositionSet:
+        """The named set itself (positions, `source`); "bubble" is rebuilt from the grid."""
         if name == BUBBLE and self.reach is not None:
-            return PointSet(BUBBLE, self.reach.positions, {"generator": "bubble", "step_m": self.config.get("step")})
+            settings = self.config.get("settings") or {}
+            return PositionSet(BUBBLE, self.reach.positions,
+                               {"generator": "bubble", "step_m": settings.get("step_xyz_m") or self.config.get("step")})
         if name not in self.point_sets:
             raise KeyError(f"no point set {name!r}; this result has {list(self.points)}")
         return self.point_sets[name]
@@ -84,10 +101,10 @@ class ReachResult:
             raise ValueError("with_points needs the live arm: this result was loaded without a rebuildable one")
         new = flatten(list(sets))
         if any(s.name == BUBBLE for s in new):
-            raise ValueError("'bubble' is this result's own grid: recompute it with reach.analyze(arm, step=...)")
+            raise ValueError("'bubble' is this result's own grid: recompute it with reach.analyze(arm, reach.ReachConfig(step=...))")
         shared = None if self.reach is None or self.reach.task == "position" else self.reach.orientations
         if shared is None and self.arm.task != "position":
-            shared = OrientationSet.sample()
+            shared = (self.reach_config or ReachConfig()).orientation.build()
         t = time.perf_counter()
         maps = _solve_sets(self.arm, new, shared, floor_z=self.config.get("floor_z"), singular_tol=self.config.get("singular_tol") or 0.0,
                            w_ref=self.config.get("w_ref"))
@@ -187,13 +204,16 @@ class ReachResult:
             ps = self.point_sets[name]
             m.save(folder / "sets" / name)
             index.append({"name": name, "file": f"sets/{name}.reach.npz", "kind": ps.kind, "source": ps.source,
-                          "shared_orientations": ps.orientations is None,
+                          "shared_orientations": ps.kind != "pose",
                           "orientation": None if m.task == "position" else m.orientations.resolution()})
         _drop_stale_sets(folder, {entry["file"] for entry in index})
+        config = dict(self.config)
+        if self.reach_config is not None:
+            config["reach_config"] = self.reach_config.to_json()
         doc = {
             "schema": RESULT_SCHEMA,
             "arm": self.arm_info,
-            "config": self.config,
+            "config": config,
             "point_sets": index,
             "joint_maps": [{"axes": list(m.axes), "names": list(m.names), "mode": m.mode, "n_sweep": m.n_sweep} for m in self.joint_maps],
             "summary": self.summary(),
@@ -213,11 +233,12 @@ class ReachResult:
         from .workspace import ReachableWorkspace
 
         if name == BUBBLE:
-            step = self.config.get("step") if self.config else None
+            settings = (self.config or {}).get("settings") or {}
+            step = settings.get("step_xyz_m") or ((self.config or {}).get("step"))
             return ReachableWorkspace.from_reach_map(self.reach, voxel_size=step, frame=frame, base_xyz=base_xyz)
         if name not in self.set_maps:
             raise KeyError(f"no point set {name!r}; this result has {list(self.points)}")
-        return ReachableWorkspace.from_reach_map(self.set_maps[name], voxel_size=self.point_sets[name].step, frame=frame, base_xyz=base_xyz)
+        return ReachableWorkspace.from_reach_map(self.set_maps[name], voxel_size=self.point_sets[name].step_xyz, frame=frame, base_xyz=base_xyz)
 
     def display(self, **kwargs):
         """Open the viser viewer on this result (blocks until Ctrl-C unless block=False)."""
@@ -227,10 +248,11 @@ class ReachResult:
 
 
 def load(folder: str | Path, rebuild_arm: bool = True) -> ReachResult:
+    """A saved result folder, any version from result.v1 on (`_upgrade_result` brings older ones to today's layout)."""
     folder = Path(folder)
     doc = json.loads((folder / "result.json").read_text())
-    if doc.get("schema") not in READABLE_SCHEMAS:
-        raise ValueError(f"{folder}: schema {doc.get('schema')!r}, expected one of {READABLE_SCHEMAS}")
+    version = _schema.version_of(doc.get("schema"), "result", current=RESULT_VERSION, where=str(folder))
+    doc = _upgrade_result(doc, version)
     reach_path = folder / "reach.reach.npz"
     reach = ReachMap.load(reach_path) if reach_path.exists() else None
     with np.load(folder / "cloud.npz", allow_pickle=False) as z:
@@ -277,8 +299,7 @@ def load(folder: str | Path, rebuild_arm: bool = True) -> ReachResult:
     for entry in doc.get("point_sets", []):  # absent in a folder saved before point sets: the bubble alone
         m = tagged(ReachMap.load(folder / entry["file"]))
         name = entry["name"]
-        own = m.orientations if entry.get("kind") == "pose" else None
-        point_sets[name] = PointSet(name, m.positions, dict(entry.get("source", {})), own)
+        point_sets[name] = PositionSet(name, m.positions, dict(entry.get("source", {})))  # a v3 pose: kind "pose", legacy
         set_maps[name] = m
     return ReachResult(
         arm_info=doc["arm"],
@@ -294,7 +315,25 @@ def load(folder: str | Path, rebuild_arm: bool = True) -> ReachResult:
         path=folder,
         point_sets=point_sets,
         set_maps=set_maps,
+        reach_config=ReachConfig.from_json(doc["config"]["reach_config"]),
     )
+
+
+def _upgrade_result(doc: dict, version: int) -> dict:
+    """result.json of any version as today's (v4) layout, oldest step first. Explicit, never guessed:
+
+    - v1 -> v2: joint-map sweeps lack `uniform` / ranges (read as unknown by `load`, nothing to rewrite);
+    - v2 -> v3: no config["settings"] (`settings_of` rebuilds them from the step and the orientation set);
+    - v3 -> v4: no config["reach_config"]: rebuilt by `ReachConfig.from_legacy` from the v3 config and settings; a v3
+      "pose" set keeps its own saved orientation in its reach map and reads as `kind == "pose"` (legacy, read-only)."""
+    doc = dict(doc)
+    config = dict(doc.get("config") or {})
+    if version < 4 or "reach_config" not in config:
+        config["reach_config"] = ReachConfig.from_legacy(config, doc.get("joint_maps")).to_json()
+        config.setdefault("upgraded_from", _schema.name("result", version))
+    doc["config"] = config
+    doc.setdefault("point_sets", [])
+    return doc
 
 
 def rebuild(arm_info: dict) -> Arm | None:
@@ -331,85 +370,121 @@ def _import_factory_module(module: str):
 
 def analyze(
     arm: Arm,
+    config: ReachConfig | None = None,
     *,
-    step: float | None = None,
-    box: Box | None = None,
+    positions=None,
     orientations: OrientationSet | None = None,
-    n_fk: int = 20_000,
-    joint_axes: list[tuple[int, ...]] | None = None,
-    floor_z: float | None = None,
-    singular_tol: float = 0.01,
-    seed: int = 0,
-    grid_shape: str = "auto",
-    steps_across: int | None = None,
-    joint_cells: int = 91,
     progress=None,
-    points=(),
+    points=None,
+    step=_UNSET,
+    box=_UNSET,
+    n_fk=_UNSET,
+    joint_axes=_UNSET,
+    floor_z=_UNSET,
+    singular_tol=_UNSET,
+    seed=_UNSET,
+    grid_shape=_UNSET,
+    steps_across=_UNSET,
+    joint_cells=_UNSET,
 ) -> ReachResult:
     """Everything worth seeing about one arm, computed once.
 
+        reach.analyze(arm)                                            # the defaults: ReachConfig()
+        reach.analyze(arm, reach.ReachConfig(step=(0.05, 0.05, 0.02), orientation=reach.OrientationConfig(tilt_step_deg=30)))
+        reach.analyze(arm, positions=points.lattice("belt", belt, 0.025), orientations=my_set)   # explicit inputs
+
+    `config` says how (a `ReachConfig`; None = the defaults). `positions` is a `PositionSet` or a list of named ones,
+    `orientations` the ONE `OrientationSet` asked at every position of every set (None = `config.orientation.build()`).
+
     1. FK cloud: joint samples -> positions, each classified (OK / torque / your FK's codes / singular).
-    2. Reach map (if the arm has IK and its workspace is not a curve): every IK solution on a grid
-       that the FK cloud bounds (`grid_shape`: "auto" keeps the lattice inside the tightest of box,
-       sphere, cylinder and convex hull, padded one step; or name one), crossed with one orientation set.
-       `floor_z` is an optional floor plane (ENVIRONMENT_COLLISION on the skeleton's points) for toy
-       arms; a real arm's collisions come from its FK/IK codes.
-    3. Joint maps: the 2R picture for chosen joint pairs (slice and sweep, `joint_cells` per axis), or a
-       line for 1 DOF.
+    2. Reach map (if the arm has IK and its workspace is not a curve): every IK solution on the "bubble", the grid the
+       FK cloud bounds (`config.grid_shape`: "auto" keeps the lattice inside the tightest of box, sphere, cylinder
+       and convex hull, padded one step; or name one, or pass a generator), crossed with the orientation set.
+       `config.floor_z` is an optional floor plane for toy arms; a real arm's collisions come from its FK/IK codes.
+    3. Joint maps: the 2R picture for chosen joint pairs (slice and sweep, `config.joint_cells` per axis), or a line
+       for 1 DOF.
     4. Joint ranges: limits vs the range the OK solutions actually use.
-    5. Named point sets (`points=[...]`, the `robot_reach.points` generators): each asked by the same engine with the
-       same orientation set as the bubble (a pose: its own one orientation), one `ReachMap` each in
-       `result.points[name]`. A set named "bubble" (`points.bubble(arm, ...)`) IS the grid of step 2."""
-    sets = flatten(list(points))
+    5. Named position sets (`positions=`): each asked by the same engine with the same orientation set as the bubble,
+       one `ReachMap` each in `result.points[name]`. A set named "bubble" (`points.bubble(arm, ...)`) IS step 2's grid.
+
+    The old keyword arguments (`step=`, `box=`, `n_fk=`, `joint_axes=`, `floor_z=`, `singular_tol=`, `seed=`,
+    `grid_shape=`, `steps_across=`, `joint_cells=`, and `points=` for `positions=`) still work for one release:
+    they warn (DeprecationWarning) and set the matching `ReachConfig` field."""
+    config = ReachConfig() if config is None else config
+    if not isinstance(config, ReachConfig):
+        raise TypeError(f"analyze(arm, config): config must be a ReachConfig, got {type(config).__name__}")
+    legacy = {name: value for name, value in (("step", step), ("box", box), ("n_fk", n_fk), ("joint_axes", joint_axes),
+                                              ("floor_z", floor_z), ("singular_tol", singular_tol), ("seed", seed),
+                                              ("grid_shape", grid_shape), ("steps_across", steps_across),
+                                              ("joint_cells", joint_cells)) if value is not _UNSET}
+    if legacy:
+        warnings.warn(f"analyze({', '.join(f'{k}=' for k in legacy)}) is deprecated: pass reach.ReachConfig({', '.join(f'{k}=...' for k in legacy)})",
+                      DeprecationWarning, stacklevel=2)
+        config = config.replace(**legacy)
+    if points is not None:
+        warnings.warn("analyze(points=...) is deprecated: pass positions=... (a PositionSet or a list of them)",
+                      DeprecationWarning, stacklevel=2)
+        positions = list(flatten(points)) + ([] if positions is None else list(flatten(positions)))
+    if isinstance(config.grid_shape, str) and config.grid_shape not in ("auto", *GRID_SHAPES):
+        raise ValueError(f"this config's grid generator {config.grid_shape!r} cannot be imported here: pass the function")
+
+    sets = flatten([] if positions is None else positions)
     given_bubble = next((s for s in sets if s.name == BUBBLE), None)
     sets = [s for s in sets if s.name != BUBBLE]
     timings = {}
     t = time.perf_counter()
-    cloud = fk_cloud(arm, n_fk, seed=seed)
-    w_ref = float(np.nanpercentile(arm.manipulability(sample_joints(arm, 2000, seed)), 95)) if singular_tol > 0 else None
-    cloud_code = arm.check(cloud.q, floor_z=floor_z, singular_tol=singular_tol, w_ref=w_ref)
+    cloud = fk_cloud(arm, config.n_fk, seed=config.seed)
+    w_ref = float(np.nanpercentile(arm.manipulability(sample_joints(arm, 2000, config.seed)), 95)) if config.singular_tol > 0 else None
+    cloud_code = arm.check(cloud.q, floor_z=config.floor_z, singular_tol=config.singular_tol, w_ref=w_ref)
     cloud_p = np.where(cloud.ok[:, None], cloud.T[:, :3, 3], np.nan)
     timings["fk_cloud"] = time.perf_counter() - t
 
-    # `steps_across`: grid steps along the FK cloud's longest side (default 18 in 3-D, 40 on a plane)
-    grid = grid_for_cloud(cloud.points, step=step, steps_across=steps_across, grid_shape=grid_shape, box=box)
-    positions, step, grid_dims, bbox = grid["positions"], grid["step"], grid["grid_dims"], grid["bbox"]
+    box_given = None if config.box is None else Box(*config.box)
+    grid = grid_for_cloud(cloud.points, step=config.step, steps_across=config.steps_across, grid_shape=config.grid_shape,
+                          box=box_given)
+    grid_positions, grid_step, step_xyz, grid_dims, bbox = grid["positions"], grid["step"], grid["step_xyz"], grid["grid_dims"], grid["bbox"]
     shape, shape_counts, lattice, shape_auto = grid["shape"], grid["shape_counts"], grid["lattice"], grid["auto"]
     if given_bubble is not None:  # the caller's bubble generator made the grid (its own resolution, recorded)
         src = given_bubble.source
-        positions, step = given_bubble.positions, float(src.get("step_m", step))
+        grid_positions = given_bubble.positions
+        step_xyz = list(given_bubble.step_xyz or step_xyz)
+        grid_step = min(step_xyz)
         shape = _ShapeRecord(src.get("grid_shape", "box"), src.get("grid_shape_text", "given"), src.get("grid_shape_json", {}))
         shape_counts, lattice = src.get("grid_shape_points", {}), src.get("lattice", lattice)
         shape_auto = bool(src.get("grid_shape_auto", False))
         if "box" in src:
             bbox = Box(tuple(src["box"]["center"]), tuple(src["box"]["size"]))
 
+    explicit_orientations = orientations is not None
+    if orientations is None and arm.task != "position":
+        orientations = config.orientation.build()
+    recorded = config
+    if explicit_orientations and arm.task != "position":
+        recorded = config.replace(orientation=OrientationConfig.from_set(orientations))
+
     reach = None
     if arm.ik is not None and grid_dims <= arm.dof:
-        if orientations is None and arm.task != "position":
-            orientations = OrientationSet.sample()
         t = time.perf_counter()
-        reach = reach_map(arm, positions, orientations, floor_z=floor_z, singular_tol=singular_tol, w_ref=w_ref, progress=progress)
+        reach = reach_map(arm, grid_positions, orientations, floor_z=config.floor_z, singular_tol=config.singular_tol, w_ref=w_ref,
+                          progress=progress)
         timings["reach_map"] = time.perf_counter() - t
 
-    if joint_axes is None:
-        joint_axes = default_joint_axes(arm)
+    axes_list = [tuple(a) for a in config.joint_axes] if config.joint_axes is not None else default_joint_axes(arm)
     t = time.perf_counter()
     maps = []
-    for axes in joint_axes:
-        maps.append(joint_map(arm, axes, mode="slice", floor_z=floor_z, singular_tol=max(singular_tol, 0.02), w_ref=w_ref))
+    for axes in axes_list:
+        maps.append(joint_map(arm, axes, mode="slice", floor_z=config.floor_z, singular_tol=max(config.singular_tol, 0.02), w_ref=w_ref))
         if arm.dof > len(axes):
-            maps.append(joint_map(arm, axes, mode="sweep", n=joint_cells, floor_z=floor_z, singular_tol=max(singular_tol, 0.02), w_ref=w_ref))
+            maps.append(joint_map(arm, axes, mode="sweep", n=config.joint_cells, floor_z=config.floor_z,
+                                  singular_tol=max(config.singular_tol, 0.02), w_ref=w_ref))
     timings["joint_maps"] = time.perf_counter() - t
     ranges = joint_ranges(arm, reach)
 
     set_maps = {}
     if sets:
         t = time.perf_counter()
-        shared = None if reach is None or reach.task == "position" else reach.orientations
-        if shared is None and arm.task != "position":
-            shared = orientations or OrientationSet.sample()
-        set_maps = _solve_sets(arm, sets, shared, floor_z=floor_z, singular_tol=singular_tol, w_ref=w_ref, progress=progress)
+        shared = None if arm.task == "position" else orientations
+        set_maps = _solve_sets(arm, sets, shared, floor_z=config.floor_z, singular_tol=config.singular_tol, w_ref=w_ref, progress=progress)
         timings["point_sets"] = time.perf_counter() - t
 
     arm_info = {
@@ -423,26 +498,28 @@ def analyze(
         "factory": arm.meta.get("factory"),
     }
     settings = {
-        "step_m": float(step),
+        "step_m": float(grid_step),
+        "step_xyz_m": [float(v) for v in step_xyz],
         "grid_shape": shape.kind,
         "grid_shape_auto": shape_auto,
         "grid_shape_text": shape.describe(),
         "grid_shape_points": shape_counts,
         "lattice": lattice,
-        "grid_points": int(len(positions)),
+        "grid_points": int(len(grid_positions)),
         "orientation": None if reach is None or reach.task == "position" else reach.orientations.resolution(),
     }
-    config = {
-        "step": step,
+    out_config = {
+        "step": grid_step,
         "settings": settings,
         "grid_shape": shape.to_json(),
         "box": {"center": list(bbox.center), "size": list(bbox.size)},
-        "n_fk": n_fk,
-        "floor_z": floor_z,
-        "singular_tol": singular_tol,
+        "n_fk": config.n_fk,
+        "floor_z": config.floor_z,
+        "singular_tol": config.singular_tol,
         "w_ref": w_ref,
-        "seed": seed,
+        "seed": config.seed,
         "orientations": None if reach is None else int(reach.n_orientations),
+        "explicit_orientations": explicit_orientations,
     }
     return ReachResult(
         arm_info=arm_info,
@@ -452,11 +529,12 @@ def analyze(
         reach=reach,
         joint_maps=maps,
         ranges=ranges,
-        config=config,
+        config=out_config,
         timings=timings,
         arm=arm,
         point_sets={s.name: s for s in sets},
         set_maps=set_maps,
+        reach_config=recorded,
     )
 
 
@@ -475,14 +553,13 @@ class _ShapeRecord:
         return self.json
 
 
-def _solve_sets(arm: Arm, sets: list[PointSet], shared: OrientationSet | None, *, floor_z=None, singular_tol: float = 0.0,
+def _solve_sets(arm: Arm, sets: list[PositionSet], shared: OrientationSet | None, *, floor_z=None, singular_tol: float = 0.0,
                 w_ref=None, progress=None) -> dict[str, ReachMap]:
-    """Every set through the one engine: the shared orientation set, or a pose's own one. Each map's meta records
-    the set's name, its generator and its step (the viewer draws it at that voxel size)."""
+    """Every set through the one engine with the ONE shared orientation set. Each map's meta records the set's name,
+    its generator and its step (the viewer draws it at that voxel size)."""
     out = {}
     for ps in sets:
-        m = reach_map(arm, ps.positions, ps.orientations if ps.orientations is not None else shared, floor_z=floor_z,
-                      singular_tol=singular_tol, w_ref=w_ref, progress=progress)
+        m = reach_map(arm, ps.positions, shared, floor_z=floor_z, singular_tol=singular_tol, w_ref=w_ref, progress=progress)
         meta = {**m.meta, "point_set": ps.name, "generator": ps.source.get("generator"), "kind": ps.kind}
         if ps.step:
             meta["step"] = ps.step

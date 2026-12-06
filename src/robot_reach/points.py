@@ -1,4 +1,4 @@
-"""Named point sets: generators make points, one analysis checks them all.
+"""Named position sets: generators make positions, one analysis asks every orientation at every one of them.
 
     import robot_reach as reach
     from robot_reach import points
@@ -6,46 +6,47 @@
 
     arm = ur5e()
     belt = reach.Box(center=(0.70, 0.0, 0.0), size=(0.4, 0.8, 0.2))
-    result = reach.analyze(arm, points=[
+    result = reach.analyze(arm, positions=[
         points.lattice("belt", belt, step=0.025),                  # a region: re-analysed densely, not looked up
-        points.point("drop_bin", (0.30, -0.45, 0.30)),             # every orientation of the analysis' set
-        points.pose("pick/01", tool_pose),                         # only its own orientation
-    ])
+        points.point("drop_bin", (0.30, -0.45, 0.30)),             # one position (or several)
+    ], orientations=reach.OrientationSet.sample())                 # ONE set, asked at every position of every set
     result.points["belt"].levels()                                 # one ReachMap per named set ("bubble" = result.reach)
     result.workspace("belt").top_down.only(elbow="up").sample_pairs(100, rng)
     more = result.with_points(points.lattice("belt_fine", belt, step=0.010))   # a NEW result; this one is untouched
 
-A `PointSet` is named positions, asked with the analysis' ONE orientation set. A pose is one position with only its
-own orientation: a tiny analysis of its own, one orientation. A region is not data: it is a generator (`lattice`) that
-makes a lattice at its own step. The bubble is the same kind of generator (FK cloud -> fitted shape -> lattice).
+A `PositionSet` is named positions (P, 3), nothing else. An analysis takes position sets and ONE `OrientationSet` and
+evaluates every orientation at every position (Zach, 2026-12-06: "you cannot add a pose with its own orientation —
+just sets of points, all evaluated with the same orientations. 90% of the time it's a single point set"). A region is
+not data: it is a generator (`lattice`) that makes a lattice at its own step. The bubble is the same kind of generator
+(FK cloud -> fitted shape -> lattice).
 
-WHY one orientation set per analysis, no per-set override (Zach, 2026-12-06: "if we want a new set of orientations
-that is a different reach analysis; each analysis = a bunch of points, same orientations at each"): levels compare
-across sets only when every set was asked the same orientations. A different set of orientations is
-`reach.analyze(arm, orientations=...)`, a separate result.
+WHY the type is named for what it holds (Zach, 2026-12-06: "the type name tells you what it is; the backend is free to
+change; the semantic layer matters"): `PositionSet` (was `PointSet`, kept one release as a deprecated alias) and
+`OrientationSet` are the two inputs; a pose is their product, made inside the analysis, never an input.
 
-WHY named sets kept apart (docs/proposals/point-sets-2026-12-06.md, option B; v1 merged its ROI / POI points into one
-cloud): show/hide and per-set numbers need the names. Sets are saved as `sets/<name>.reach.npz` next to the bubble's
-`reach.reach.npz`, each an ordinary reach map file. Defaults taken from the proposal (Zach's 12-06 note): one set per
-named pose (`pick/01` groups by prefix), a point of interest is a point unless `as_pose=True`, the verb is
-`analyze(points=)` + `with_points` (`add_points` is an alias).
+WHY no per-set orientations (2026-12-06, removed the same day they landed: `points.pose`, `points.poses`,
+`from_interests(as_pose=True)`): levels and scores compare across sets only when every set was asked the same
+orientations. A different orientation set is a different analysis: `reach.analyze(arm, orientations=...)`.
+
+WHY named sets kept apart (docs/proposals/point-sets-2026-12-06.md, option B): show/hide and per-set numbers need the
+names. Sets are saved as `sets/<name>.reach.npz` next to the bubble's `reach.reach.npz`, each an ordinary reach map file.
 
 Named things are read from where they already live (duck-typed, never imported): robot_msgs `NamedPose`
-(`from_named_poses`), and a description's `PointOfInterest` / `RegionOfInterest` (`from_interests`).
+(`from_named_poses`: its tool position), and a description's `PointOfInterest` / `RegionOfInterest` (`from_interests`).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from .generators import frames as _frames
 from .generators import points as _points
-from .orientations import OrientationSet
-from .sampling import Box, fit_grid, fk_cloud
+from .sampling import Box, GridShape, fit_grid, fk_cloud
 
 BUBBLE = "bubble"  # the default analysis' own set: `analyze()`'s grid, saved as reach.reach.npz
 GRID_SHAPES = ("box", "sphere", "cylinder", "hull")
@@ -65,89 +66,126 @@ def check_name(name: str) -> str:
 
 
 @dataclass(frozen=True, eq=False)
-class PointSet:
-    """Named positions (P, 3) in the arm's base frame, m. Knows nothing about what made it: `source` records it
-    (provenance only, never read to solve).
-
-    `orientations` is None for every set but a pose: None = the analysis' shared orientation set. A pose
-    (`points.pose`) is ONE position with ONE orientation, its own. Anything else with its own orientations is a
-    different analysis (`reach.analyze(arm, orientations=...)`), so it is refused here."""
+class PositionSet:
+    """Named positions (P, 3) in the arm's base frame, m: one of an analysis' two inputs (the other is its ONE
+    `OrientationSet`). Knows nothing about what made it: `source` records it (provenance only, never read to solve)."""
 
     name: str
     positions: np.ndarray
     source: dict = field(default_factory=dict)
-    orientations: OrientationSet | None = None
 
     def __post_init__(self) -> None:
         check_name(self.name)
         positions = np.asarray(self.positions, float).reshape(-1, 3)
         if not len(positions) or not np.all(np.isfinite(positions)):
-            raise ValueError(f"point set {self.name!r}: positions must be finite and not empty")
+            raise ValueError(f"position set {self.name!r}: positions must be finite and not empty")
         object.__setattr__(self, "positions", positions)
-        if self.orientations is not None and (len(positions) != 1 or len(self.orientations) != 1):
-            raise ValueError(
-                f"point set {self.name!r}: only a pose (one position, one orientation) brings its own orientation; "
-                f"got {len(positions)} positions x {len(self.orientations)} orientations. Each analysis asks ONE "
-                "orientation set at every point: run another `reach.analyze(arm, orientations=...)` for a different one")
+        object.__setattr__(self, "source", dict(self.source))
 
     @property
     def kind(self) -> str:
-        """"pose" (its own one orientation) or "points" (the analysis' shared set)."""
-        return "pose" if self.orientations is not None else "points"
+        """"points" for every set made today. "pose" only for a set READ from a file saved before 2026-12-06 that
+        carried its own single orientation (its saved `ReachMap` keeps that orientation; read-only legacy)."""
+        return "pose" if self.source.get("generator") == "pose" else "points"
+
+    @property
+    def step_xyz(self) -> tuple[float, float, float] | None:
+        """The lattice step per axis (m) when a generator recorded one."""
+        value = self.source.get("step_m")
+        if value is None:
+            return None
+        return tuple(float(v) for v in np.broadcast_to(np.asarray(value, float), (3,)))
 
     @property
     def step(self) -> float | None:
-        """The lattice step (m) when a generator recorded one: the voxel size it is drawn and sampled at."""
-        value = self.source.get("step_m")
-        return None if value is None else float(value)
+        """The lattice step (m, the smallest axis's) when a generator recorded one: the voxel size it is drawn at."""
+        xyz = self.step_xyz
+        return None if xyz is None else min(xyz)
 
     def __len__(self) -> int:
         return len(self.positions)
 
     def __repr__(self) -> str:
         step = f" @ {self.step * 1000:.0f} mm" if self.step else ""
-        return f"PointSet({self.name!r}, {len(self)} {'pose' if self.kind == 'pose' else 'points'}{step}, {self.source.get('generator', '?')})"
+        return f"PositionSet({self.name!r}, {len(self)} points{step}, {self.source.get('generator', '?')})"
 
 
 # ================================================================================ generators: anything -> PointSet
-def grid_for_cloud(cloud_points: np.ndarray, *, step: float | None = None, steps_across: int | None = None,
-                   grid_shape: str = "auto", box: Box | None = None) -> dict:
+def grid_for_cloud(cloud_points: np.ndarray, *, step=None, steps_across: int | None = None,
+                   grid_shape="auto", box: Box | None = None) -> dict:
     """The bubble's grid from an FK cloud: the bounding-box lattice kept inside the tightest of box / sphere /
-    cylinder / hull, padded one step (`sampling.fit_grid`). `step` defaults to the longest side / `steps_across`
-    (18 in 3-D, 40 on a plane). Returns positions plus everything `analyze()` records in `config["settings"]`."""
+    cylinder / hull, padded one step (`sampling.fit_grid`). `step` (m, one number or one per axis) defaults to the
+    longest side / `steps_across` (18 in 3-D, 40 on a plane). `grid_shape` may be a generator
+    `(cloud_points (N, 3), step (3,)) -> (P, 3)`: its positions are the grid, kind "custom".
+    Returns positions plus everything `analyze()` records in `config["settings"]`; "step" is the smallest axis's,
+    "step_xyz" all three."""
     bbox = Box.around(cloud_points) if box is None else box
     extent = float(np.max(bbox.size))
     grid_dims = 3 - int(np.sum(np.asarray(bbox.size) == 0))
     if step is None:
         step = extent / (steps_across or (40 if grid_dims <= 2 else 18))
-    shapes = GRID_SHAPES if grid_shape == "auto" else (grid_shape,)
-    positions, shape, shape_counts = fit_grid(cloud_points, step, shapes=shapes, box=box)
-    lattice = [int(len(np.unique(np.round(bbox.grid(step)[:, a], 9)))) for a in range(3)]
-    return {"positions": positions, "step": float(step), "shape": shape, "shape_counts": shape_counts, "lattice": lattice,
-            "bbox": bbox, "grid_dims": grid_dims, "auto": grid_shape == "auto" and box is None}
+    step_xyz = np.broadcast_to(np.asarray(step, float), (3,)).copy()
+    grid_step = float(step_xyz[0]) if np.all(step_xyz == step_xyz[0]) else step_xyz  # a scalar keeps today's numbers
+    lattice = [int(len(np.unique(np.round(bbox.grid(grid_step)[:, a], 9)))) for a in range(3)]
+    if callable(grid_shape):
+        positions = np.asarray(grid_shape(np.asarray(cloud_points, float), step_xyz.copy()), float).reshape(-1, 3)
+        name = f"{getattr(grid_shape, '__module__', '?')}:{getattr(grid_shape, '__qualname__', '?')}"
+        shape, shape_counts = GridShape("custom", tuple(float(v) for v in bbox.center), box=bbox), {"custom": len(positions)}
+        shape = _Custom(shape, name)
+        auto = False
+    else:
+        shapes = GRID_SHAPES if grid_shape == "auto" else (grid_shape,)
+        positions, shape, shape_counts = fit_grid(cloud_points, grid_step, shapes=shapes, box=box)
+        auto = grid_shape == "auto" and box is None
+    return {"positions": positions, "step": float(step_xyz.min()), "step_xyz": [float(v) for v in step_xyz], "shape": shape,
+            "shape_counts": shape_counts, "lattice": lattice, "bbox": bbox, "grid_dims": grid_dims, "auto": auto}
 
 
-def bubble(arm, *, step: float | None = None, steps_across: int | None = None, grid_shape: str = "auto", box: Box | None = None,
-           n_fk: int = 20_000, seed: int = 0) -> PointSet:
+@dataclass(frozen=True)
+class _Custom:
+    """A user generator's grid as a `GridShape`-like record (kind "custom", its import name)."""
+
+    shape: GridShape
+    generator: str
+
+    @property
+    def kind(self) -> str:
+        return "custom"
+
+    def describe(self) -> str:
+        return f"custom ({self.generator})"
+
+    def to_json(self) -> dict:
+        return {"kind": "custom", "generator": self.generator, "center": list(self.shape.center)}
+
+    def contains(self, p, tol: float = 1e-9):
+        return self.shape.contains(p, tol)
+
+
+def bubble(arm, *, step=None, steps_across: int | None = None, grid_shape="auto", box: Box | None = None,
+           n_fk: int = 20_000, seed: int = 0) -> PositionSet:
     """The default analysis as a generator: FK cloud -> tightest fitted shape -> lattice, exactly the grid
     `analyze()` builds (same arguments, same numbers). All you set is the resolution (Zach, 2026-11-23: "the entire
     point is to do a full workspace analysis"); custom shapes are other sets.
 
     Passed to `analyze(points=[bubble(arm, steps_across=24), ...])` it IS the bubble's grid."""
     grid = grid_for_cloud(fk_cloud(arm, n_fk, seed=seed).points, step=step, steps_across=steps_across, grid_shape=grid_shape, box=box)
-    return PointSet(BUBBLE, grid["positions"], _bubble_source(grid, n_fk=n_fk, seed=seed))
+    return PositionSet(BUBBLE, grid["positions"], _bubble_source(grid, n_fk=n_fk, seed=seed))
 
 
 def _bubble_source(grid: dict, *, n_fk: int, seed: int) -> dict:
     shape = grid["shape"]
-    return {"generator": "bubble", "step_m": grid["step"], "grid_shape": shape.kind, "grid_shape_text": shape.describe(),
+    xyz = grid.get("step_xyz")
+    step = grid["step"] if xyz is None or len(set(xyz)) == 1 else xyz
+    return {"generator": "bubble", "step_m": step, "grid_shape": shape.kind, "grid_shape_text": shape.describe(),
             "grid_shape_auto": grid["auto"], "grid_shape_points": grid["shape_counts"], "lattice": grid["lattice"],
             "box": {"center": [float(v) for v in grid["bbox"].center], "size": [float(v) for v in grid["bbox"].size]},
             "grid_shape_json": shape.to_json(), "n_fk": n_fk, "seed": seed}
 
 
-def lattice(name: str, box, step: float, *, pose=None) -> PointSet:
-    """A region: a box re-sampled at its own `step` (m), a dense re-analysis, never a lookup in the coarse bubble.
+def lattice(name: str, box, step, *, pose=None) -> PositionSet:
+    """A region: a box re-sampled at its own `step` (m, one number or one per axis), a dense re-analysis, never a
+    lookup in the coarse bubble.
 
     `box` is anything with `center` and `size` (a `reach.Box`). With `pose` (4x4), the box's centre and size are in
     the pose's frame (a yawed belt, a tilted table): one box type with a pose, like a description's RegionOfInterest."""
@@ -157,42 +195,25 @@ def lattice(name: str, box, step: float, *, pose=None) -> PointSet:
         positions = Box(center, size).grid(step)
     else:
         positions = _points.posed(_points.box_lattice(size, step, center), np.asarray(pose, float))
-    source = {"generator": "lattice", "box": {"center": list(center), "size": list(size)}, "step_m": float(step)}
+    xyz = np.broadcast_to(np.asarray(step, float), (3,))
+    source = {"generator": "lattice", "box": {"center": list(center), "size": list(size)},
+              "step_m": float(xyz[0]) if np.all(xyz == xyz[0]) else [float(v) for v in xyz]}
     if pose is not None:
         source["pose"] = np.asarray(pose, float).round(9).tolist()
-    return PointSet(name, positions, source)
+    return PositionSet(name, positions, source)
 
 
-def point(name: str, xyz) -> PointSet:
+def point(name: str, xyz) -> PositionSet:
     """One position (3,), or several (N, 3), each asked every orientation of the analysis' set (fair levels)."""
     xyz = np.asarray(xyz, float).reshape(-1, 3)
-    return PointSet(name, xyz, {"generator": "point", "xyz": xyz.round(9).tolist() if len(xyz) > 1 else xyz[0].round(9).tolist()})
+    return PositionSet(name, xyz, {"generator": "point", "xyz": xyz.round(9).tolist() if len(xyz) > 1 else xyz[0].round(9).tolist()})
 
 
-def pose(name: str, tool_pose, approach=(0.0, 0.0, -1.0)) -> PointSet:
-    """One exact tool pose (4x4, the tool's +Z is the approach): its position and ONLY its orientation. Its answer is
-    OK or a code, every IK solution and its configuration; it has no levels (levels need an orientation SET)."""
-    tool_pose = np.asarray(tool_pose, float)
-    if tool_pose.shape != (4, 4):
-        raise ValueError(f"pose {name!r}: a 4x4 tool pose, got shape {tool_pose.shape}; several poses are `poses(prefix, ...)`")
-    own = OrientationSet.from_rotations(tool_pose[None, :3, :3], approach)
-    return PointSet(name, tool_pose[None, :3, 3], {"generator": "pose", "tool_pose": tool_pose.round(9).tolist()}, own)
-
-
-def poses(prefix: str, tool_poses, names: Iterable[str] | None = None, approach=(0.0, 0.0, -1.0)) -> list[PointSet]:
-    """K tool poses (K, 4, 4) -> K pose sets named `prefix/01`, `prefix/02`, ... (or `prefix/<name>`): one set per
-    pose, grouped by the prefix (the proposal's default: a set keeps ONE orientation set)."""
-    tool_poses = np.asarray(tool_poses, float).reshape(-1, 4, 4)
-    labels = list(names) if names is not None else [f"{i + 1:02d}" for i in range(len(tool_poses))]
-    if len(labels) != len(tool_poses):
-        raise ValueError(f"{len(labels)} names for {len(tool_poses)} poses")
-    return [pose(f"{prefix}/{label}", T, approach) for label, T in zip(labels, tool_poses)]
-
-
-def from_named_poses(named_poses, arm, *, prefix: str = "named") -> list[PointSet]:
-    """robot_msgs `NamedPose`s (duck-typed) -> one pose set each, `prefix/<name>`. A Cartesian one (`tool_pose`) is
-    asked as that tool pose; a joint one as FK of its joints, so the re-checks (limits, round trip, collision) still
-    apply. Joints are matched to the arm by name."""
+def from_named_poses(named_poses, arm, *, prefix: str = "named") -> list[PositionSet]:
+    """robot_msgs `NamedPose`s (duck-typed) -> one position set each, `prefix/<name>`: the tool POSITION of a
+    Cartesian one (`tool_pose`), or of FK at a joint one's joints (matched to the arm by name). It is asked every
+    orientation of the analysis' set like any other position; the pose's own orientation is kept in `source`
+    ("tool_pose", provenance only): a pose is never an input with its own orientation (2026-12-06)."""
     out = []
     for named in named_poses:
         tool_pose = getattr(named, "tool_pose", None)
@@ -210,16 +231,16 @@ def from_named_poses(named_poses, arm, *, prefix: str = "named") -> list[PointSe
                 raise ValueError(f"named pose {named.name!r}: the arm's FK fails at its joints")
             T = np.asarray(T, float)[0]
             source = {"generator": "named_pose", "name": named.name, "from": "joints", "q_rad": q[0].round(9).tolist()}
-        made = pose(f"{prefix}/{named.name}", T)
-        out.append(PointSet(made.name, made.positions, {**made.source, **source}, made.orientations))
+        made = point(f"{prefix}/{named.name}", T[:3, 3])
+        out.append(PositionSet(made.name, made.positions, {**made.source, **source, "tool_pose": np.asarray(T, float).round(9).tolist()}))
     return out
 
 
-def from_interests(description, base_from_parent, *, step: float = 0.025, as_pose: bool = False) -> list[PointSet]:
+def from_interests(description, base_from_parent, *, step=0.025) -> list[PositionSet]:
     """A description's interests (duck-typed: `.interests` or the iterable itself) -> sets in the arm's base frame.
 
-    - a point of interest (`xyz`, `rpy`, `radius`) -> `point(name, xyz)`; with `as_pose=True` -> `pose(...)` with its
-      rpy as the tool orientation (the default reads rpy as frame placement: POIs are drawn as spheres);
+    - a point of interest (`xyz`, `rpy`, `radius`) -> `point(name, xyz)` (its rpy places the frame; a POI is drawn
+      as a sphere and asked every orientation of the analysis' set);
     - a region of interest (`xyz`, `rpy`, `size`) -> `lattice(name, box, step, pose=its pose)`.
 
     Frames are explicit: interests are in their `parent` frame, sets in the arm base. `base_from_parent` is one 4x4
@@ -241,19 +262,18 @@ def from_interests(description, base_from_parent, *, step: float = 0.025, as_pos
         provenance = {"interest": interest.name, "parent": parent}
         if hasattr(interest, "size"):
             made = lattice(interest.name, Box((0.0, 0.0, 0.0), tuple(float(v) for v in interest.size)), step, pose=in_base)
-        elif as_pose:
-            made = pose(interest.name, in_base)
         else:
             made = point(interest.name, in_base[:3, 3])
-        out.append(PointSet(made.name, made.positions, {**made.source, **provenance}, made.orientations))
+        out.append(PositionSet(made.name, made.positions, {**made.source, **provenance}))
     return out
 
 
-def flatten(sets) -> list[PointSet]:
-    """PointSets, or lists of them (what `poses` / `from_named_poses` return), in order; duplicate names refused."""
+def flatten(sets) -> list[PositionSet]:
+    """PositionSets, or lists of them (what `from_named_poses` / `from_interests` return), in order; duplicate names
+    refused."""
     out = []
-    for item in ([sets] if isinstance(sets, PointSet) else sets):
-        out.extend(flatten(item) if not isinstance(item, PointSet) else [item])
+    for item in ([sets] if isinstance(sets, PositionSet) else sets):
+        out.extend(flatten(item) if not isinstance(item, PositionSet) else [item])
     names = [s.name for s in out]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
@@ -261,5 +281,22 @@ def flatten(sets) -> list[PointSet]:
     return out
 
 
-__all__ = ["BUBBLE", "PointSet", "bubble", "check_name", "flatten", "from_interests", "from_named_poses", "grid_for_cloud",
-           "lattice", "point", "pose", "poses"]
+__all__ = ["BUBBLE", "PositionSet", "bubble", "check_name", "flatten", "from_interests", "from_named_poses", "grid_for_cloud",
+           "lattice", "point"]
+
+_REMOVED = {
+    "pose": "points.pose was removed on 2026-12-06: an analysis asks ONE orientation set at every position. Use "
+            "points.point(name, T[:3, 3]) and put the orientation in `reach.analyze(arm, orientations=...)`",
+    "poses": "points.poses was removed on 2026-12-06: an analysis asks ONE orientation set at every position. Use "
+             "points.point(name, Ts[:, :3, 3]) and put the orientations in `reach.analyze(arm, orientations=...)`",
+}
+
+
+def __getattr__(name: str):
+    if name == "PointSet":
+        warnings.warn("robot_reach.points.PointSet is now PositionSet (2026-12-06); the alias goes after one release",
+                      DeprecationWarning, stacklevel=2)
+        return PositionSet
+    if name in _REMOVED:
+        raise AttributeError(_REMOVED[name])
+    raise AttributeError(f"module 'robot_reach.points' has no attribute {name!r}")

@@ -13,7 +13,9 @@ jobs:
       - name: install
         run: |
           uv venv --python ${{ matrix.python }} .venv
-          uv pip install --no-sources -e ".[test]"
+          # robot-msgs >= 0.23.0 (IKFailure TORQUE_LIMITS / COLLISION / FK_MISMATCH) is on robot_msgs main, not yet on PyPI:
+          # install it from git main so the pin resolves. Drop the URL once 0.23.0 is published.
+          uv pip install --no-sources "robot-msgs @ git+https://github.com/zacharyyamaoka/robot_msgs@main" -e ".[test]"
       - run: .venv/bin/python -m pytest -q
         env:
           MPLBACKEND: Agg

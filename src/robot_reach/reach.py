@@ -27,15 +27,20 @@ from pathlib import Path
 
 import numpy as np
 
+from . import schema as _schema
 from .arm import CHUNK, Arm
-from .codes import Code
+from .codes import Code, code_table, remap
 from .configurations import IKConfigurations
-from .orientations import OrientationSet
+from .orientations import SUBSETS, OrientationSet
 
-SCHEMA = "robot_reach.reach_map.v2"
+VERSION = 3
+SCHEMA = _schema.name("reach_map", VERSION)
 # v2 (2026-11-23): `sol_config` (the IK configuration of every working solution) and its questions in
 # meta["configurations"]. v1 still loads, without configurations.
-READABLE = ("robot_reach.reach_map.v1", SCHEMA)
+# v3 (2026-12-06, the core contract): the orientation set's three masks (`subset_*`) are always saved, as computed once
+# on the set, and meta["codes"] records the {name: int} code table (robot_msgs IKFailure names are aliases), so a later
+# reader can remap the ints. v1/v2 load through `_upgrade_reach_map`: masks re-derived from tilt, today's code table.
+READABLE = tuple(_schema.name("reach_map", v) for v in range(1, VERSION + 1))
 
 
 def _wrap_into_limits(q: np.ndarray, lower: np.ndarray, upper: np.ndarray, revolute: np.ndarray) -> np.ndarray:
@@ -220,10 +225,11 @@ class ReachMap:
             "seconds": self.seconds,
             "meta": self.meta,
             "configurations": None if self.configurations is None else self.configurations.to_json(),
+            "codes": code_table(),
         }
         extra = {} if self.sol_config is None else {"sol_config": self.sol_config}
-        if self.orientations.subsets is not None:  # additive: an older reader ignores them and re-derives from tilt
-            extra.update({f"subset_{name}": np.asarray(mask, bool) for name, mask in self.orientations.subsets.items()})
+        # the set's masks, always (v3): a v2 reader ignores them and re-derives from tilt
+        extra.update({f"subset_{name}": np.asarray(mask, bool) for name, mask in self.orientations.masks.items()})
         np.savez_compressed(
             path,
             **extra,
@@ -243,10 +249,11 @@ class ReachMap:
     def load(cls, path: str | Path) -> ReachMap:
         with np.load(Path(path), allow_pickle=False) as z:
             meta = json.loads(bytes(z["meta"]).decode())
-            if meta.get("schema") not in READABLE:
-                raise ValueError(f"{path}: schema {meta.get('schema')!r}, expected one of {READABLE}")
+            version = _schema.version_of(meta.get("schema"), "reach_map", current=VERSION, where=str(path))
+            arrays = _upgrade_reach_map({k: z[k] for k in z.files}, meta, version)
             configs = meta.get("configurations")
-            subsets = {k[len("subset_"):]: z[k] for k in z.files if k.startswith("subset_")} or None
+            subsets = {name: arrays[f"subset_{name}"] for name in SUBSETS if f"subset_{name}" in arrays} or None
+            z = arrays
             return cls(
                 arm_name=meta["arm_name"],
                 joint_names=tuple(meta["joint_names"]),
@@ -430,3 +437,15 @@ def reach_map(
         sol_config=sol_config,
         configurations=configs,
     )
+
+
+def _upgrade_reach_map(arrays: dict, meta: dict, version: int) -> dict:
+    """A reach map file's arrays as today's layout (the explicit upgrade path, oldest first):
+
+    - v1 -> v2: no `sol_config` (the loader tags it from the arm, when the arm can, `analyze.load`);
+    - v2 -> v3: no `subset_*` masks unless the set had its own (the OrientationSet re-derives the default ones from
+      tilt, exactly what v2 did on every read), no code table (today's ints, unchanged since v1);
+    - v3: codes remapped through the saved table if a later release ever renumbers them (`codes.remap`)."""
+    out = dict(arrays)
+    out["code"] = remap(out["code"], meta.get("codes") if version >= 3 else None)
+    return out

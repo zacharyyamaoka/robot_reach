@@ -38,7 +38,23 @@ from robot_reach.robots import ur5e
 result = reach.analyze(ur5e())              # FK cloud + reach map + joint maps + joint ranges
 result.save("out/ur5e")                     # the result log: npz + result.json, no pickle
 reach.load("out/ur5e").display()            # viser; the arm is rebuilt from its recorded factory
+
+config = reach.ReachConfig(                 # HOW to compute, one frozen value (defaults = analyze(arm))
+    step=(0.05, 0.05, 0.025),               # voxel step per axis, m (one number = every axis)
+    grid_shape="auto",                      # auto | box | sphere | cylinder | hull | your generator(cloud, step)
+    n_fk=20_000, joint_axes=((1, 2),), joint_cells=91,
+    orientation=reach.OrientationConfig(down=(0, 0, -1), tilt_step_deg=45, roll_step_deg=60, max_tilt_deg=180),
+)
+result = reach.analyze(ur5e(), config)      # result.reach_config == config, saved in result.json
 ```
+
+An analysis has two typed inputs: a `PositionSet` (or several named ones) and ONE `OrientationSet`, and it asks
+**every orientation at every position**. By default both come from the config (the bubble: the FK cloud's fitted
+grid; `config.orientation.build()`); pass them to say exactly what to ask:
+`reach.analyze(arm, config, positions=points.lattice("belt", belt, 0.025), orientations=reach.OrientationSet.sample())`.
+The `OrientationSet` carries the **down direction** (`.down`) that defines top-down and hemisphere; their masks are
+computed once per set (`.masks`). A different orientation set is a different analysis. The old keyword arguments
+(`analyze(arm, step=, n_fk=, ..., points=)`) still work for one release with a `DeprecationWarning`.
 
 Your own arm is two batched functions:
 
@@ -70,8 +86,14 @@ joints), the FK round trip, duplicate solutions, torque and singularity. A lazy 
 reasons it is handed. Your IK returns `Code.SELF_COLLISION` / `Code.ENVIRONMENT_COLLISION` (or plain
 `Code.COLLISION`) for a solution, your FK returns them per posture (`fk(q) -> (T, code)`), and every view
 shows them. `Arm.collision` is an optional thin adapter for a separate checker (`(N, dof) -> bool` or
-codes), folded into the same codes. `analyze(..., floor_z=)` is a convenience floor plane for toy arms
+codes), folded into the same codes. `ReachConfig(floor_z=)` is a convenience floor plane for toy arms
 (environment collision on the skeleton's points); the UR examples have none: the arm is in free space.
+
+**The failure vocabulary is robot_msgs'.** Every failure `Code` is one `robot_msgs.manipulation.IKFailure` member,
+1:1 (`reach.codes.FAILURES`): `Code.NO_SOLUTION.failure is IKFailure.UNREACHABLE`, `Code.FK_FAIL` is
+`LINKAGE_NON_CLOSURE`, `Code.ENVIRONMENT_COLLISION` is `SCENE_COLLISION`, and each answers to its robot_msgs name too
+(`Code.UNREACHABLE is Code.NO_SOLUTION`). `Code` stays the int8 a map stores (unchanged since the first file format);
+`OK`, `PAD` (unused / duplicate slot) and `EXCLUDED` (filtered out, in memory) are not failures. Needs robot-msgs ≥ 0.23.
 
 **The TCP is whatever your FK/IK return.** Reach is measured for that frame: the `ur5e + 2F-85` example's
 FK ends at the gripper's `tcp` link, so its map is the fingers', not the flange's. One serial chain per
@@ -98,27 +120,28 @@ the built-in entries of a registry, and the attributes are aliases onto it. Filt
 `within`) return regions; `only` re-judges membership, so a filter never overclaims. Every pose handed out
 is one IK actually solved and the library checked. Details: docs/api.md §4b.
 
-## Named point sets: a dense belt, a drop point, exact poses
+## Named position sets: a dense belt, a drop point
 
 ```python
 from robot_reach import points
 
-result = reach.analyze(ur5e(), points=[
+result = reach.analyze(ur5e(), positions=[
     points.lattice("belt", reach.Box(center=(0.70, 0.0, 0.0), size=(0.4, 0.8, 0.2)), step=0.025),  # re-analysed densely
-    points.point("drop_bin", (0.30, -0.45, 0.30)),          # every orientation of the analysis' one set
-    points.pose("pick/01", tool_pose),                      # only its own orientation: all 8 IK solutions, or why not
-])
+    points.point("drop_bin", (0.30, -0.45, 0.30)),          # one position (or several)
+], orientations=reach.OrientationSet.sample(down=(0, 0, -1)))   # ONE set, asked at every position of every set
 result.points["belt"].levels()                              # one ReachMap per named set; "bubble" is result.reach
 result.workspace("belt").top_down.only(elbow="up").sample_pairs(100, rng)
 more = result.with_points(points.point("drop_bin_2", (0.30, 0.45, 0.30)))   # a NEW result (add_points: alias)
-result.save("out/ur5e")                                     # + sets/belt.reach.npz, sets/pick/01.reach.npz, ...
+result.save("out/ur5e")                                     # + sets/belt.reach.npz, sets/drop_bin.reach.npz
 ```
 
-A point set is named positions asked with the analysis' ONE orientation set (a different orientation set is a
-different analysis); a pose is one position with its own single orientation. Every set goes through the same
-re-checks as the bubble (`reach.checked_inverse`). Generators: `points.bubble` (exactly `analyze()`'s grid),
-`lattice`, `point`, `pose` / `poses`, `from_named_poses` (robot_msgs `NamedPose`), `from_interests` (a description's
-points / regions of interest). The viewer's Workspace panel gets one checkbox per set. Why it matters, measured on the
+A `PositionSet` (was `PointSet`, a deprecated alias for one release) is named positions, nothing else: every set is
+asked the analysis' ONE orientation set (a different orientation set is a different analysis). There is no pose with
+its own orientation (`points.pose` / `poses` / `from_interests(as_pose=)` were removed on 2026-12-06; a result saved
+with one still loads and shows it). Every set goes through the same re-checks as the bubble (`reach.checked_inverse`).
+Generators: `points.bubble` (exactly `analyze()`'s grid), `lattice`, `point`, `from_named_poses` (robot_msgs
+`NamedPose`: its tool position), `from_interests` (a description's points / regions of interest). The viewer's
+Workspace panel gets one checkbox per set. Why it matters, measured on the
 UR5e: at the edge of reach the coarse bubble's nearest-voxel answer and a dense 25 mm belt disagree on ~5 % of the belt,
 in both directions (`docs/proposals/point_sets.py`).
 

@@ -48,8 +48,8 @@ def _run(names, out: Path, fresh: bool):
             print(f"{name}: computing from {path} (numeric IK, ~1-2 min) ...", flush=True)
             res = analyze_urdf_example(path, tip, name)
         else:
-            factory, kwargs = EXAMPLES[name]
-            res = analyze(factory(), **kwargs)
+            factory, config = EXAMPLES[name]
+            res = analyze(factory(), config)
         res.save(folder)
         try:
             from .plots import save_figures

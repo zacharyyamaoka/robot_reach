@@ -39,12 +39,13 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import schema as _schema
 from .configurations import IKConfigurations
 from .sampling import Box, Cylinder
 
 RULES = ("none", "any", "all")
-SCHEMA = "robot_reach.region.v1"
-SAMPLER_SCHEMA = "robot_reach.pose_sampler.v1"
+SCHEMA = _schema.name("region", 1)
+SAMPLER_SCHEMA = _schema.name("pose_sampler", 1)
 
 
 # ------------------------------------------------------------------------------------------ results
@@ -103,7 +104,7 @@ class ReachableWorkspace:
     joint_names: tuple[str, ...]
     base_xyz: np.ndarray  # (3,) where the chain's base sits in `frame`
     positions: np.ndarray  # (P, 3) every grid point analysed, in `frame`, m
-    voxel_size: float  # m
+    voxel_size: float | np.ndarray  # m: one number, or (3,) per axis for a grid stepped per axis
     rotations: np.ndarray  # (O, 3, 3) the orientation set shared by every point
     tilt_deg: np.ndarray  # (O,) angle of the tool's +Z from straight down
     solution_pose: np.ndarray  # (K,) p * O + o, sorted
@@ -125,11 +126,11 @@ class ReachableWorkspace:
         cfg = np.zeros(len(po), np.uint8) if m.sol_config is None else np.asarray(m.sol_config, np.uint8)
         positions = np.asarray(m.positions, float) + np.asarray(base_xyz, float)
         ws = cls(m.arm_name, frame, tuple(m.joint_names), np.asarray(base_xyz, float), positions,
-                 float(voxel_size or _infer_step(positions)), np.asarray(m.orientations.R, float), np.degrees(m.orientations.tilt),
+                 _voxel(voxel_size, positions), np.asarray(m.orientations.R, float), np.degrees(m.orientations.tilt),
                  po, np.asarray(m.sol_q, float), cfg, configs)
-        subsets = None
-        if m.orientations.subsets is not None:  # a set with its own named subsets (`OrientationSet.from_rotations`)
-            subsets = {name: m.orientations.subset(name) for name in ("top_down", "hemisphere", "dexterous")}
+        # WHY the set's own masks, always (2026-12-06): the down direction and its subsets live on the OrientationSet,
+        # computed once; a region never re-derives top-down from tilt on its own.
+        subsets = {name: np.asarray(m.orientations.subset(name)) for name in ("top_down", "hemisphere", "dexterous")}
         ws._register_builtins(oriented=m.task != "position", subsets=subsets)
         return ws
 
@@ -192,6 +193,8 @@ class ReachableWorkspace:
 
     def from_spec(self, spec: dict) -> WorkspaceRegion:
         """Rebuild a region from its `spec()` (box and cylinder zones; other shapes are logged only)."""
+        if "schema" in spec:
+            _schema.version_of(spec["schema"], "region", current=1)  # v1 is the only layout; a newer one is refused
         g = self.region(spec["region"])
         if spec.get("within_deg") is not None:
             g = g.within(spec["within_deg"])
@@ -204,7 +207,9 @@ class ReachableWorkspace:
 
     def __repr__(self) -> str:
         sizes = ", ".join(f"{n} {len(self.region(n))}" for n in self._store)
-        return f"ReachableWorkspace({self.chain}: {sizes} grid points of {self.voxel_size * 1000:.0f} mm)"
+        voxel = np.atleast_1d(np.asarray(self.voxel_size, float)) * 1000
+        size = f"{voxel[0]:.0f}" if np.all(voxel == voxel[0]) else " × ".join(f"{v:.0f}" for v in voxel)
+        return f"ReachableWorkspace({self.chain}: {sizes} grid points of {size} mm)"
 
 
 class Regions(Mapping):
@@ -529,8 +534,7 @@ class PoseSampler:
     def load(cls, path: str | Path) -> PoseSampler:
         with np.load(path, allow_pickle=False) as z:
             h = json.loads(bytes(z["head"]).decode())
-            if h.get("schema") != SAMPLER_SCHEMA:
-                raise ValueError(f"{path}: schema {h.get('schema')!r}, expected {SAMPLER_SCHEMA}")
+            _schema.version_of(h.get("schema"), "pose_sampler", current=1, where=str(path))  # v1 is the only layout
             return cls(h["chain"], h["frame"], tuple(h["joint_names"]), h["description"], z["position"], z["rotation"], z["q"],
                        z["configuration"], tuple(h["configuration_names"]), z["pose_key"], h["same_configuration"])
 
@@ -560,6 +564,14 @@ def _allowed_of(configs: IKConfigurations, allowed, choices: dict) -> np.ndarray
 def _pack(g: np.ndarray) -> np.ndarray:
     g = g + (1 << 20)
     return (g[:, 0] << 42) | (g[:, 1] << 21) | g[:, 2]
+
+
+def _voxel(voxel_size, positions: np.ndarray):
+    """A scalar voxel (today's case), or (3,) when the grid was stepped per axis."""
+    if voxel_size is None:
+        return float(_infer_step(positions))
+    xyz = np.broadcast_to(np.asarray(voxel_size, float), (3,))
+    return float(xyz[0]) if np.all(xyz == xyz[0]) else xyz.copy()
 
 
 def _infer_step(positions: np.ndarray) -> float:

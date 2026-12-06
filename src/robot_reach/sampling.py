@@ -170,7 +170,7 @@ def fit_shapes(points: np.ndarray, pad: float) -> dict[str, GridShape]:
     return {name: _grid_shape(shape) for name, shape in _points.fit_shapes(points, pad).items()}
 
 
-def fit_grid(points: np.ndarray, step: float, pad: float | None = None, shapes=("box", "sphere", "cylinder", "hull"),
+def fit_grid(points: np.ndarray, step, pad: float | None = None, shapes=("box", "sphere", "cylinder", "hull"),
              box: Box | None = None) -> tuple[np.ndarray, GridShape, dict[str, int]]:
     """The reach grid: the v1 bounding-box lattice (`Box.around(points).grid(step)`), kept inside the
     candidate shape with the fewest lattice points that still holds every point, padded by one grid
@@ -179,7 +179,7 @@ def fit_grid(points: np.ndarray, step: float, pad: float | None = None, shapes=(
     A flat axis (a planar arm) stays one layer. `box` overrides the bounding box (the lattice is then
     exactly the given box's: an authored box is used as is, kind ``box``)."""
     points = np.asarray(points, float).reshape(-1, 3)
-    pad = float(step) if pad is None else float(pad)
+    pad = float(np.max(step)) if pad is None else float(pad)  # per-axis steps pad by the largest
     if box is not None:
         grid = box.grid(step)
         return grid, GridShape("box", tuple(box.center), box=box), {"box": len(grid)}
