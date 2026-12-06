@@ -1,4 +1,5 @@
-ur5e: 4224 grid points x 132 orientations
-hemisphere workspace: 1409 of 4224 points
-target (m): [ 0.416 -0.097  0.06 ] | q (deg): [148.7 -48.6 103.6  34.9  90.   58.7]
-1056 working (orientation, IK configuration) pairs at this point
+{'full': 4224, 'reachable': 3153, 'top_down': 2538, 'hemisphere': 1409, 'dexterous': 1270} grid points
+target (m): [0.522 0.009 0.06 ] | q (deg): [ 166.2  -55.9  120.7 -154.8  -90.    76.2] | shoulder back · elbow up · wrist J5−
+target (m): [0.416 0.114 0.06 ] | q (deg): [177.4 -48.2 102.8  35.4  90.  -32.6] | shoulder back · elbow up · wrist J5+
+target (m): [ 0.311 -0.097  0.06 ] | q (deg): [   6.9 -123.5 -122.1  155.6  -90.   -23.1] | shoulder front · elbow up · wrist J5−
+best base: covers 100.0 % (585/585) · base x -39 y -381 z +627 mm · roll +0° pitch +0° yaw +0° · margin 0.76 · arm clear of the belt plane

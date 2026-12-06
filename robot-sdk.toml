@@ -12,6 +12,7 @@ use_when = "Workspace, \"can the arm reach X\", IK branch choice, sampling reach
 [links]
 github = "https://github.com/zacharyyamaoka/robot_reach"
 pypi = "https://pypi.org/project/robot-reach/"
+site = "https://zacharyyamaoka.github.io/robot_reach/"
 
 [[produces]]
 type = "robot_msgs.manipulation.NamedPose"

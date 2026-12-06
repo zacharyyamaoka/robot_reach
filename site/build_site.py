@@ -5,7 +5,9 @@
 Flags: `--media` re-makes site/media/ from the raw recording (`out/site_media_raw/`) and the saved results' figures
 (`out/site/<arm>/figures/`); without it the committed media are reused as they are, so a copy-only rebuild never
 re-encodes the video. `--run` re-executes `site/quickstart.py` and keeps its printed output in `site/quickstart.out`.
-`site/record_media.py` runs all of it after a fresh recording.
+`site/record_media.py` runs all of it after a fresh recording. `--features` re-imports the placement and ready-pose
+recordings (`reports/media/placement-hero/`, `reports/media/ready-hero/`, made by `docs/record_placement_hero.py` and
+`docs/record_ready_hero.py` from the real viewers) into site/media/ as `placement-*` / `ready-*`.
 
 Inputs, all real (nothing on the page is hand-typed output):
 
@@ -22,9 +24,12 @@ Vue theme with no published package, and this page is plain static HTML served f
 there is nothing it could import. The copied rules sit in one block (`PT_CSS`) under the same `--pt-*` names, so a
 re-sync is a paste.
 
-Publishing (GitHub Pages): the page is static; `site/` IS the Pages root (index.html, media/, the notebook
-copies). With a GitHub repo, a workflow running actions/upload-pages-artifact on `path: site` +
-actions/deploy-pages publishes it; nothing is built in CI.
+Publishing (GitHub Pages, https://zacharyyamaoka.github.io/robot_reach/): the page is static; `site/` IS the Pages root
+(index.html, media/, the notebook copies). `site/publish_pages.py` commits it to the `gh-pages` branch and pushes it
+(robot_trajectories' pattern); nothing is built in CI.
+
+WHY no BAM arm on this page (2026-12-06): it is public, and bam_fb_v2 (its CAD meshes, its numbers) is proprietary and
+its adapter lives in private bam_ws; the recordings imported here are the UR5e's only.
 """
 
 from __future__ import annotations
@@ -55,7 +60,15 @@ SCRIPT = ROOT / "notebooks" / "reach_worked_example.py"
 QUICKSTART = SITE / "quickstart.py"
 QUICKSTART_OUT = SITE / "quickstart.out"
 API_MD = ROOT / "docs" / "api.md"
-GITHUB = "https://github.com/zacharyyamaoka/robot_reach"  # WHY not linked yet: no GitHub repo exists (Zach's call)
+GITHUB = "https://github.com/zacharyyamaoka/robot_reach"
+REPORT_MEDIA = ROOT / "reports" / "media"  # gitignored; only --features reads it
+# The feature recordings the page shows: (source dir, prefix, stills). Every still is a real headless-Chrome capture of
+# that viewer; WHY a fixed list: these dirs also hold debug captures, and bam_fb_v2 ones (placement-fb*,
+# placement-collision) must never reach the public page.
+FEATURES = (
+    ("placement-hero", "placement", ("01-optimised", "02-wide-gaps", "04-slice-x", "06-optimised-top-down")),
+    ("ready-hero", "ready", ("01-ready", "02-tall-items", "04-rest", "05-colour-camera")),
+)
 ARMS = ("pendulum", "rr", "five_bar", "shoulder3", "ur5e")
 TITLES = {"pendulum": "Pendulum", "rr": "RR arm", "five_bar": "Five-bar (closed chain)", "shoulder3": "3-joint shoulder", "ur5e": "UR5e"}
 TASKS = {"position": "position", "axis": "position + approach axis", "pose": "full pose"}
@@ -100,6 +113,26 @@ def build_media() -> None:
             if img.width > 1100:
                 img = img.resize((1100, round(img.height * 1100 / img.width)), Image.LANCZOS)
             img.save(MEDIA / f"fig-{arm}-{png.stem}.png", optimize=True)
+
+
+def import_features() -> None:
+    """reports/media/<feature>-hero/ -> site/media/<prefix>-hero.mp4, -poster.jpg and the chosen stills (only with --features)."""
+    from PIL import Image
+
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    for src, prefix, stills in FEATURES:
+        d = REPORT_MEDIA / src
+        if not (d / "hero.mp4").exists():
+            raise SystemExit(f"--features: {d / 'hero.mp4'} is missing (record it with docs/record_{prefix}_hero.py)")
+        shutil.copy2(d / "hero.mp4", MEDIA / f"{prefix}-hero.mp4")
+        # WHY 3 s in: the first frames are the page loading (and headless Chrome's software-WebGL toast)
+        sh("ffmpeg", "-y", "-loglevel", "error", "-ss", "3", "-i", str(d / "hero.mp4"), "-frames:v", "1", "-q:v", "4",
+           str(MEDIA / f"{prefix}-poster.jpg"))
+        for name in stills:
+            img = Image.open(d / f"{name}.png").convert("RGB")
+            if img.width > 1280:
+                img = img.resize((1280, round(img.height * 1280 / img.width)), Image.LANCZOS)
+            img.save(MEDIA / f"{prefix}-{name}.jpg", quality=84, optimize=True)
 
 
 def media_index() -> tuple[dict, dict]:
@@ -216,9 +249,11 @@ MARK = """<svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_rea
 
 
 # ---------------------------------------------------------------------------------------------- page
-def build(media: bool = False, run: bool = False) -> Path:
+def build(media: bool = False, run: bool = False, features: bool = False) -> Path:
     if media:
         build_media()
+    if features:
+        import_features()
     if run or not QUICKSTART_OUT.exists():
         res = subprocess.run(["taskset", "-c", "2-5,16,17", str(ROOT / ".venv/bin/python"), str(QUICKSTART)], cwd=ROOT,
                              capture_output=True, text=True, check=True)
@@ -242,6 +277,13 @@ def build(media: bool = False, run: bool = False) -> Path:
         names = [n for n in figs.get(arm, []) if re.search(pattern, n)]
         return figure(names[0], caption) if names else ""
 
+    def feature_video(prefix, caption):
+        if not (MEDIA / f"{prefix}-hero.mp4").exists():
+            return ""
+        return (f'<figure class="feature-video"><video autoplay muted loop playsinline controls preload="metadata" '
+                f'poster="media/{prefix}-poster.jpg"><source src="media/{prefix}-hero.mp4" type="video/mp4"></video>'
+                f"<figcaption>{caption}</figcaption></figure>")
+
     hero = ""
     if (MEDIA / "hero.mp4").exists():
         hero = """<video autoplay muted loop playsinline controls poster="media/hero-poster.jpg"><source src="media/hero.mp4" type="video/mp4">
@@ -259,7 +301,26 @@ def build(media: bool = False, run: bool = False) -> Path:
         "@@LEGEND@@": legend(),
         "@@QUICK@@": code(QUICKSTART.read_text().split('"""', 2)[2].lstrip()),
         "@@QUICK_OUT@@": esc(nb_out),
-        "@@INSTALL@@": code("uv run --project /home/bam/robot_reach --extra viz python -m robot_reach examples", "bash"),
+        "@@INSTALL@@": code(f'pip install "robot-reach[viz] @ git+{GITHUB}"\npython -m robot_reach examples', "bash"),
+        "@@GITHUB@@": GITHUB,
+        "@@PLACEMENT_VIDEO@@": feature_video("placement", "The placement viewer on the UR5e URDF, recorded from the running viewer in headless Chrome: "
+                                             "<b>Optimise</b> puts the base where it covers a 600 × 400 × 200 mm box, the box widened to 1.7 m, "
+                                             "slices stepped through, then the same search for <b>top down</b>."),
+        "@@SHOTS_PLACEMENT@@": "".join([
+            still("placement-01-optimised", "Optimised for <b>reachable</b>: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up."),
+            still("placement-02-wide-gaps", "Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches."),
+            still("placement-04-slice-x", "A slice across the box: per layer, the reach map on that plane and the points it misses."),
+            still("placement-06-optimised-top-down", "Re-optimised for <b>top down</b> (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up."),
+        ]),
+        "@@READY_VIDEO@@": feature_video("ready", "The ready-pose viewer on a UR5e + Robotiq 2F-85 beside a belt under an overhead camera, recorded "
+                                         "2026-12-01 from the running viewer: weights and item height as sliders, ranks stepped through, the "
+                                         "<b>rest</b> preset, colour by the camera's view."),
+        "@@SHOTS_READY@@": "".join([
+            still("ready-01-ready", "Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time."),
+            still("ready-02-tall-items", "Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up)."),
+            still("ready-04-rest", "The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way."),
+            still("ready-05-colour-camera", "Colour by <b>out of the camera's view</b>: how much of the belt each pose hides from the overhead camera."),
+        ]),
         "@@ARMS_TABLE@@": arms_table(sums),
         "@@SHOTS_VIEWER@@": "".join([
             still("01-ur5e-workspace", "The UR5e's workspace, coloured by level: how much of the pose the arm controls at each point."),
@@ -404,6 +465,10 @@ pre.out{margin:-8px 0 16px;background:var(--pt-bg);border:1px solid var(--pt-lin
 .shot{margin:0;border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);overflow:hidden;background:var(--pt-bg);transition:border-color .15s}
 .shot:hover{border-color:var(--pt-brand)}
 .shot img{display:block;width:100%;height:auto;background:#fff;border-bottom:1px solid var(--pt-line)}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.feature-video{margin:0 0 16px;padding:12px;border-radius:calc(var(--pt-radius) + 6px);background:linear-gradient(160deg,#0f4c81 0%,#0a1f33 70%);box-shadow:var(--pt-shadow)}
+.feature-video video{display:block;width:100%;border-radius:var(--pt-radius-sm);background:#fff}
+.feature-video figcaption{color:rgba(232,240,248,.78);margin:10px 4px 2px;font-size:13.5px;line-height:1.5}
 .shot figcaption{padding:10px 14px 12px;color:var(--pt-text-2);font-size:13.5px;line-height:1.5}
 /* promises */
 .promises{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
@@ -432,7 +497,7 @@ footer{border-top:1px solid var(--pt-line);padding:24px;text-align:center;color:
 @media (max-width:640px){.nav-in{padding:0 16px}.pt-landing{padding:12px 16px 80px}
 .tr{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 12px}
 .tr>:nth-child(2),.tr>:nth-child(3),.tr>:nth-child(6){display:none}.tr .bars{grid-column:1/-1}.tr.head .bars{display:none}
-.stages,.grid{grid-template-columns:1fr}.code pre,pre.out{padding:16px}.cta{flex-direction:column;align-items:flex-start}details.fold{padding:0 14px}}
+.stages,.grid,.grid-2{grid-template-columns:1fr}.code pre,pre.out{padding:16px}.cta{flex-direction:column;align-items:flex-start}details.fold{padding:0 14px}}
 """
 
 TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -445,7 +510,7 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <style>@@PT_CSS@@</style></head><body>
 <header class="nav"><div class="nav-in">
 <a class="brand" href="#top">@@MARK@@<span>robot_reach</span></a>
-<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#any-dof">Any DOF</a><a href="#viewer">Viewer</a><a href="#example">Worked example</a><a href="#api">API</a></nav>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
 <button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
 </div></header>
 <main class="pt-landing" id="top">
@@ -454,16 +519,18 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <div class="hero-copy">
 <p class="eyebrow">Robot kinematics · open source, MIT</p>
 <h1 class="wordmark">@@MARK@@<span>robot_reach</span></h1>
-<p class="lead">A robot description in; FK, IK and the workspace they reach out. Any number of joints, live in viser.</p>
+<p class="lead">A robot description in; FK, IK and the workspace they reach out. Sample it, place the robot, pick its ready pose. Any number of joints, live in viser.</p>
 <p class="sub">Load a RobotDescription, a URDF or your own two functions. robot_reach maps where the tool can go and with how much
 of the pose, keeps every IK solution it finds, re-checks each one, and lets you sample targets from the workspace you trust.
-Compute once, save plain arrays, click around in viser while Python recomputes.</p>
+Then use it: sample poses from named regions (top down, hemisphere, dexterous, your own), find where to mount the base so it
+covers a workspace, and pick a ready or rest pose by weighted criteria. Compute once, save plain arrays, click around in
+viser while Python recomputes.</p>
 <div class="actions">
 <a class="btn primary" href="#happy-path">Quickstart</a>
 <a class="btn" href="#viewer">See the viewer</a>
-<a class="btn" href="#any-dof">Five robots, one call</a>
-<a class="btn" href="#example">Worked example</a>
-<span class="btn ghost" title="The repository is not public yet">Source: coming soon</span>
+<a class="btn" href="#placement">Place a robot</a>
+<a class="btn" href="#ready">Ready poses</a>
+<a class="btn" href="@@GITHUB@@">GitHub</a>
 </div>
 </div>
 <div class="hero-stage">
@@ -476,19 +543,19 @@ clicked and its IK solutions stepped through, the workspace levels, a cut, then 
 </section>
 
 <section id="happy-path">
-<div class="section-head"><h2>Load a robot, get its workspace, sample it</h2>
+<div class="section-head"><h2>Load a robot, get its workspace, sample it, place it</h2>
 <p>Kinematics is the centre: an arm is its forward and inverse kinematics. Everything else (the workspace, the
 joint-space maps, the viewer) is computed from those two functions.</p></div>
 <ol class="stages">
 <li><a href="#quick"><span class="n">1</span><strong>Load a robot</strong><p>A <code>RobotDescription</code>, a URDF, or your own <code>fk(q)</code> and <code>ik(T)</code> as batched numpy. Numeric multi-seed IK when there is no closed form.</p></a></li>
 <li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>rr.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
-<li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p>Draw targets from <code>workspace(kind)</code>, each with the joint angles that reach it, already round-tripped through FK: <code>solutions(p)</code>.</p></a></li>
-<li class="out"><a href="#viewer"><span class="n">→</span><strong>See it live</strong><p><code>display()</code> opens viser: click a point, step through its solutions, cut the map, jog the arm. Python recomputes on demand.</p></a></li>
+<li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p><code>result.workspace()</code> has named, nested regions; narrow one to a zone and an IK configuration and draw poses, each with the joint angles that reach it.</p></a></li>
+<li><a href="#placement"><span class="n">4</span><strong>Place it</strong><p><code>placement.optimise</code>: the base pose (any of x, y, z, roll, pitch, yaw free) that covers the most of a box, under the workspace kind you need.</p></a></li>
 </ol>
 <div class="quick" id="quick" style="margin-top:24px">
 @@QUICK@@
 <pre class="out"><code>@@QUICK_OUT@@</code></pre>
-<p class="footnote">That output is <code>site/quickstart.py</code> run as shown. Open the five example robots in the viewer:</p>
+<p class="footnote">That output is <code>site/quickstart.py</code> run as shown. Install from GitHub (robot_reach is not on PyPI yet; its one dependency, robot-msgs, is) and open the example robots in the viewer:</p>
 @@INSTALL@@
 </div>
 </section>
@@ -517,6 +584,31 @@ motor torque, or a linkage that cannot close.</p></div>
 <div class="grid">@@SHOTS_JOINT@@</div>
 </section>
 
+<section id="placement">
+<div class="section-head"><h2>Where to put the robot</h2>
+<p>Give a box-shaped workspace (a belt, a bin, a table) and say which of the six base numbers are free. <code>placement.optimise</code>
+searches them against the saved reach map, nothing re-solved, and ranks the options by coverage, then by a secondary preference
+(highest, lowest, most margin). The workspace kind changes the answer a lot: reachable, top down, hemisphere and dexterous are
+judged against the world's down, so a hanging or tilted base is scored on what is top down in the world.</p></div>
+@@PLACEMENT_VIDEO@@
+<div class="grid grid-2">@@SHOTS_PLACEMENT@@</div>
+<p class="footnote">Live: <code>python -m robot_reach placement &lt;saved result&gt;</code>. In Python: <code>robot_reach.placement</code>
+(<code>ReachGrid</code>, <code>WorkBox</code>, <code>Param.free / fixed</code>, <code>optimise</code>), with the arm's body kept clear of
+the belt plane by default. For a single height over a belt there is <code>robot_reach.mounting</code>.</p>
+</section>
+
+<section id="ready">
+<div class="section-head"><h2>Ready and rest poses, by weighted criteria</h2>
+<p>A ready pose waits over the work: quick to every item, near them, clear of what passes underneath, out of the camera's view,
+cheap to hold. Candidates are measured once into a table, so scoring is pure and fast and the weights and item height are
+sliders. The pick becomes a robot_msgs <code>NamedPose</code>.</p></div>
+@@READY_VIDEO@@
+<div class="grid grid-2">@@SHOTS_READY@@</div>
+<p class="footnote">Live: <code>python -m robot_reach ready ur5e_belt</code> (needs the UR5e and Robotiq 2F-85 URDFs). In Python:
+<code>robot_reach.ready.ready_pose(arm, zone, camera, "ready")</code>; for gates, a Pareto set and a NamedPose-ready record,
+<code>robot_reach.goals.solve(study, PoseGoal(...))</code>.</p>
+</section>
+
 <section class="promises">
 <div class="promise"><strong>It never trusts a solver's OK</strong><p>Every IK answer is re-checked from the maths (joint limits, the FK round trip, duplicates, torque, singularity), and the collision reasons your FK or IK return are kept. A lazy solver cannot overclaim.</p></div>
 <div class="promise"><strong>It computes once</strong><p>The result log is npz + JSON, no pickle. A viewer, a notebook or another package reads the same numbers; nothing recomputes to look.</p></div>
@@ -528,7 +620,7 @@ motor torque, or a linkage that cannot close.</p></div>
 <p>Every cell ran as shown; the outputs are the real ones: an arm from two functions, any DOF, a saved UR5e map queried the
 way a downstream package would, a conveyor belt, a URDF, robot_msgs, someone else's viser scene. Download
 <a href="reach_worked_example.ipynb">the notebook</a> or <a href="reach_worked_example.py">the script</a>; it runs against a
-local checkout (robot_reach and robot_msgs are not on PyPI yet).</p></div>
+checkout of the <a href="@@GITHUB@@">repository</a>.</p></div>
 <details class="fold"><summary>Show all @@NB_CELLS@@ cells and their output</summary><div class="doc">@@NOTEBOOK@@</div></details>
 </section>
 
@@ -539,9 +631,9 @@ separately (<code>docs/proposals/</code>); it is not code yet.</p></div>
 <details class="fold"><summary>Show the API reference</summary><div class="doc">@@API@@</div></details>
 </section>
 
-<section class="cta">@@MARK@@<p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="#example">worked example</a>.</p></section>
+<section class="cta">@@MARK@@<p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="@@GITHUB@@">source on GitHub</a>.</p></section>
 </main>
-<footer>robot_reach (BAM Reach v2) · MIT · every number and picture on this page was produced by the code at @@COMMIT@@, built @@DATE@@.</footer>
+<footer><a href="@@GITHUB@@">robot_reach</a> · MIT · every number and picture on this page was produced by the code at @@COMMIT@@, built @@DATE@@.</footer>
 <script>
 document.querySelector('.theme').addEventListener('click',function(){var r=document.documentElement,dark=r.classList.contains('is-dark');r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('rr-theme',r.dataset.theme)}catch(e){}sync()});
 function sync(){var r=document.documentElement,t=r.dataset.theme;r.classList.toggle('is-dark',t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)}sync();
@@ -554,5 +646,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--media", action="store_true", help="re-make site/media/ from out/site_media_raw/ + out/site/*/figures/")
     ap.add_argument("--run", action="store_true", help="re-execute site/quickstart.py for its printed output")
+    ap.add_argument("--features", action="store_true", help="re-import the placement / ready recordings from reports/media/")
     a = ap.parse_args()
-    print(build(media=a.media, run=a.run))
+    print(build(media=a.media, run=a.run, features=a.features))

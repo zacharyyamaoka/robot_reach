@@ -109,6 +109,10 @@ pre.out{margin:-8px 0 16px;background:var(--pt-bg);border:1px solid var(--pt-lin
 .shot{margin:0;border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);overflow:hidden;background:var(--pt-bg);transition:border-color .15s}
 .shot:hover{border-color:var(--pt-brand)}
 .shot img{display:block;width:100%;height:auto;background:#fff;border-bottom:1px solid var(--pt-line)}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.feature-video{margin:0 0 16px;padding:12px;border-radius:calc(var(--pt-radius) + 6px);background:linear-gradient(160deg,#0f4c81 0%,#0a1f33 70%);box-shadow:var(--pt-shadow)}
+.feature-video video{display:block;width:100%;border-radius:var(--pt-radius-sm);background:#fff}
+.feature-video figcaption{color:rgba(232,240,248,.78);margin:10px 4px 2px;font-size:13.5px;line-height:1.5}
 .shot figcaption{padding:10px 14px 12px;color:var(--pt-text-2);font-size:13.5px;line-height:1.5}
 /* promises */
 .promises{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
@@ -137,7 +141,7 @@ footer{border-top:1px solid var(--pt-line);padding:24px;text-align:center;color:
 @media (max-width:640px){.nav-in{padding:0 16px}.pt-landing{padding:12px 16px 80px}
 .tr{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 12px}
 .tr>:nth-child(2),.tr>:nth-child(3),.tr>:nth-child(6){display:none}.tr .bars{grid-column:1/-1}.tr.head .bars{display:none}
-.stages,.grid{grid-template-columns:1fr}.code pre,pre.out{padding:16px}.cta{flex-direction:column;align-items:flex-start}details.fold{padding:0 14px}}
+.stages,.grid,.grid-2{grid-template-columns:1fr}.code pre,pre.out{padding:16px}.cta{flex-direction:column;align-items:flex-start}details.fold{padding:0 14px}}
 </style></head><body>
 <header class="nav"><div class="nav-in">
 <a class="brand" href="#top"><svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_reach">
@@ -146,7 +150,7 @@ footer{border-top:1px solid var(--pt-line);padding:24px;text-align:center;color:
 <path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
 <circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><span>robot_reach</span></a>
-<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#any-dof">Any DOF</a><a href="#viewer">Viewer</a><a href="#example">Worked example</a><a href="#api">API</a></nav>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="https://github.com/zacharyyamaoka/robot_reach">GitHub</a></nav>
 <button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
 </div></header>
 <main class="pt-landing" id="top">
@@ -160,16 +164,18 @@ footer{border-top:1px solid var(--pt-line);padding:24px;text-align:center;color:
 <path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
 <circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><span>robot_reach</span></h1>
-<p class="lead">A robot description in; FK, IK and the workspace they reach out. Any number of joints, live in viser.</p>
+<p class="lead">A robot description in; FK, IK and the workspace they reach out. Sample it, place the robot, pick its ready pose. Any number of joints, live in viser.</p>
 <p class="sub">Load a RobotDescription, a URDF or your own two functions. robot_reach maps where the tool can go and with how much
 of the pose, keeps every IK solution it finds, re-checks each one, and lets you sample targets from the workspace you trust.
-Compute once, save plain arrays, click around in viser while Python recomputes.</p>
+Then use it: sample poses from named regions (top down, hemisphere, dexterous, your own), find where to mount the base so it
+covers a workspace, and pick a ready or rest pose by weighted criteria. Compute once, save plain arrays, click around in
+viser while Python recomputes.</p>
 <div class="actions">
 <a class="btn primary" href="#happy-path">Quickstart</a>
 <a class="btn" href="#viewer">See the viewer</a>
-<a class="btn" href="#any-dof">Five robots, one call</a>
-<a class="btn" href="#example">Worked example</a>
-<span class="btn ghost" title="The repository is not public yet">Source: coming soon</span>
+<a class="btn" href="#placement">Place a robot</a>
+<a class="btn" href="#ready">Ready poses</a>
+<a class="btn" href="https://github.com/zacharyyamaoka/robot_reach">GitHub</a>
 </div>
 </div>
 <div class="hero-stage">
@@ -183,44 +189,51 @@ clicked and its IK solutions stepped through, the workspace levels, a cut, then 
 </section>
 
 <section id="happy-path">
-<div class="section-head"><h2>Load a robot, get its workspace, sample it</h2>
+<div class="section-head"><h2>Load a robot, get its workspace, sample it, place it</h2>
 <p>Kinematics is the centre: an arm is its forward and inverse kinematics. Everything else (the workspace, the
 joint-space maps, the viewer) is computed from those two functions.</p></div>
 <ol class="stages">
 <li><a href="#quick"><span class="n">1</span><strong>Load a robot</strong><p>A <code>RobotDescription</code>, a URDF, or your own <code>fk(q)</code> and <code>ik(T)</code> as batched numpy. Numeric multi-seed IK when there is no closed form.</p></a></li>
 <li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>rr.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
-<li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p>Draw targets from <code>workspace(kind)</code>, each with the joint angles that reach it, already round-tripped through FK: <code>solutions(p)</code>.</p></a></li>
-<li class="out"><a href="#viewer"><span class="n">→</span><strong>See it live</strong><p><code>display()</code> opens viser: click a point, step through its solutions, cut the map, jog the arm. Python recomputes on demand.</p></a></li>
+<li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p><code>result.workspace()</code> has named, nested regions; narrow one to a zone and an IK configuration and draw poses, each with the joint angles that reach it.</p></a></li>
+<li><a href="#placement"><span class="n">4</span><strong>Place it</strong><p><code>placement.optimise</code>: the base pose (any of x, y, z, roll, pitch, yaw free) that covers the most of a box, under the workspace kind you need.</p></a></li>
 </ol>
 <div class="quick" id="quick" style="margin-top:24px">
 <div class="code"><span class="lang">python</span><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">robot_reach</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rr</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.placement</span><span class="w"> </span><span class="kn">import</span> <span class="n">Param</span><span class="p">,</span> <span class="n">ReachGrid</span><span class="p">,</span> <span class="n">WorkBox</span><span class="p">,</span> <span class="n">optimise</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.robots</span><span class="w"> </span><span class="kn">import</span> <span class="n">ur5e</span>
 
 <span class="c1"># 1. Load a robot: its kinematics are FK + IK (or rr.urdf.arm_from_description(description, "tool"))</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">analyze</span><span class="p">(</span><span class="n">ur5e</span><span class="p">())</span>
-<span class="n">reach</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">reach</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">reach</span><span class="o">.</span><span class="n">arm_name</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">reach</span><span class="o">.</span><span class="n">n_positions</span><span class="si">}</span><span class="s2"> grid points x </span><span class="si">{</span><span class="n">reach</span><span class="o">.</span><span class="n">n_orientations</span><span class="si">}</span><span class="s2"> orientations"</span><span class="p">)</span>
-
-<span class="c1"># 2. Its workspace: one mask per kind, every IK answer already re-checked by FK</span>
-<span class="n">inside</span> <span class="o">=</span> <span class="n">reach</span><span class="o">.</span><span class="n">workspace</span><span class="p">(</span><span class="s2">"hemisphere"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"hemisphere workspace: </span><span class="si">{</span><span class="n">inside</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">reach</span><span class="o">.</span><span class="n">n_positions</span><span class="si">}</span><span class="s2"> points"</span><span class="p">)</span>
-
-<span class="c1"># 3. Sample: a target the arm reaches, with the joint angles that reach it</span>
-<span class="n">p</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">inside</span><span class="p">))</span>
-<span class="n">orientation</span><span class="p">,</span> <span class="n">configuration</span><span class="p">,</span> <span class="n">q</span> <span class="o">=</span> <span class="n">reach</span><span class="o">.</span><span class="n">solutions</span><span class="p">(</span><span class="n">p</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"target (m):"</span><span class="p">,</span> <span class="n">reach</span><span class="o">.</span><span class="n">positions</span><span class="p">[</span><span class="n">p</span><span class="p">]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="s2">"| q (deg):"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">q</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">reach</span><span class="o">.</span><span class="n">solutions</span><span class="p">(</span><span class="n">p</span><span class="p">))</span><span class="si">}</span><span class="s2"> working (orientation, IK configuration) pairs at this point"</span><span class="p">)</span>
-
 <span class="n">result</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"out/quickstart_ur5e"</span><span class="p">)</span>  <span class="c1"># plain npz + json; rr.load("out/quickstart_ur5e").display() opens it live in viser</span>
+
+<span class="c1"># 2. Its workspace: named regions, nested, every IK answer already re-checked by FK</span>
+<span class="n">ws</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">workspace</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">name</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">region</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">region</span> <span class="ow">in</span> <span class="n">ws</span><span class="o">.</span><span class="n">regions</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span> <span class="s2">"grid points"</span><span class="p">)</span>
+
+<span class="c1"># 3. Sample: poses the arm reaches, with the joint angles that reach them</span>
+<span class="n">belt</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">Box</span><span class="p">(</span><span class="n">center</span><span class="o">=</span><span class="p">(</span><span class="mf">0.45</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">),</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">0.30</span><span class="p">,</span> <span class="mf">0.40</span><span class="p">,</span> <span class="mf">0.10</span><span class="p">))</span>
+<span class="n">picks</span> <span class="o">=</span> <span class="n">ws</span><span class="o">.</span><span class="n">top_down</span><span class="o">.</span><span class="n">inside</span><span class="p">(</span><span class="n">belt</span><span class="p">)</span><span class="o">.</span><span class="n">only</span><span class="p">(</span><span class="n">elbow</span><span class="o">=</span><span class="s2">"up"</span><span class="p">)</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"target (m):"</span><span class="p">,</span> <span class="n">picks</span><span class="o">.</span><span class="n">pose</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="s2">"| q (deg):"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">picks</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="n">i</span><span class="p">])</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span>
+          <span class="s2">"|"</span><span class="p">,</span> <span class="n">picks</span><span class="o">.</span><span class="n">configuration_name</span><span class="p">(</span><span class="n">i</span><span class="p">))</span>
+
+<span class="c1"># 4. Place it: the base pose that covers the most of a box-shaped workspace, top down</span>
+<span class="n">box</span> <span class="o">=</span> <span class="n">WorkBox</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">0.60</span><span class="p">,</span> <span class="mf">0.40</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">),</span> <span class="n">center</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.10</span><span class="p">))</span>
+<span class="n">search</span> <span class="o">=</span> <span class="n">optimise</span><span class="p">(</span><span class="n">ReachGrid</span><span class="o">.</span><span class="n">from_result</span><span class="p">(</span><span class="n">result</span><span class="p">),</span> <span class="n">box</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"top_down"</span><span class="p">,</span> <span class="n">secondary</span><span class="o">=</span><span class="s2">"highest"</span><span class="p">,</span>
+                  <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">"x"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">),</span> <span class="s2">"y"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">),</span> <span class="s2">"z"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">0.8</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">)})</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"best base:"</span><span class="p">,</span> <span class="n">search</span><span class="o">.</span><span class="n">best</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>
 </code></pre></div>
-<pre class="out"><code>ur5e: 4224 grid points x 132 orientations
-hemisphere workspace: 1409 of 4224 points
-target (m): [ 0.416 -0.097  0.06 ] | q (deg): [148.7 -48.6 103.6  34.9  90.   58.7]
-1056 working (orientation, IK configuration) pairs at this point</code></pre>
-<p class="footnote">That output is <code>site/quickstart.py</code> run as shown. Open the five example robots in the viewer:</p>
-<div class="code"><span class="lang">bash</span><pre><code>uv<span class="w"> </span>run<span class="w"> </span>--project<span class="w"> </span>/home/bam/robot_reach<span class="w"> </span>--extra<span class="w"> </span>viz<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>robot_reach<span class="w"> </span>examples
+<pre class="out"><code>{&#x27;full&#x27;: 4224, &#x27;reachable&#x27;: 3153, &#x27;top_down&#x27;: 2538, &#x27;hemisphere&#x27;: 1409, &#x27;dexterous&#x27;: 1270} grid points
+target (m): [0.522 0.009 0.06 ] | q (deg): [ 166.2  -55.9  120.7 -154.8  -90.    76.2] | shoulder back · elbow up · wrist J5−
+target (m): [0.416 0.114 0.06 ] | q (deg): [177.4 -48.2 102.8  35.4  90.  -32.6] | shoulder back · elbow up · wrist J5+
+target (m): [ 0.311 -0.097  0.06 ] | q (deg): [   6.9 -123.5 -122.1  155.6  -90.   -23.1] | shoulder front · elbow up · wrist J5−
+best base: covers 100.0 % (585/585) · base x -39 y -381 z +627 mm · roll +0° pitch +0° yaw +0° · margin 0.76 · arm clear of the belt plane</code></pre>
+<p class="footnote">That output is <code>site/quickstart.py</code> run as shown. Install from GitHub (robot_reach is not on PyPI yet; its one dependency, robot-msgs, is) and open the example robots in the viewer:</p>
+<div class="code"><span class="lang">bash</span><pre><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"robot-reach[viz] @ git+https://github.com/zacharyyamaoka/robot_reach"</span>
+python<span class="w"> </span>-m<span class="w"> </span>robot_reach<span class="w"> </span>examples
 </code></pre></div>
 </div>
 </section>
@@ -249,6 +262,31 @@ motor torque, or a linkage that cannot close.</p></div>
 <div class="grid"><figure class="shot"><a href="media/fig-pendulum-q1_j1_torque_line.png"><img src="media/fig-pendulum-q1_j1_torque_line.png" alt="One joint: the workspace is a circle, so the picture is the joint line, gravity torque against the motor limit." loading="lazy"></a><figcaption>One joint: the workspace is a circle, so the picture is the joint line, gravity torque against the motor limit.</figcaption></figure><figure class="shot"><a href="media/fig-rr-shoulder_j1_x_elbow_j2_slice.png"><img src="media/fig-rr-shoulder_j1_x_elbow_j2_slice.png" alt="RR arm: joint space coloured by why a posture fails." loading="lazy"></a><figcaption>RR arm: joint space coloured by why a posture fails.</figcaption></figure><figure class="shot"><a href="media/fig-five_bar-motor_left_j1_x_motor_right_j2_slice.png"><img src="media/fig-five_bar-motor_left_j1_x_motor_right_j2_slice.png" alt="Five-bar: the grey island is where the linkage cannot close." loading="lazy"></a><figcaption>Five-bar: the grey island is where the linkage cannot close.</figcaption></figure><figure class="shot"><a href="media/08-five-bar-clicked.jpg"><img src="media/08-five-bar-clicked.jpg" alt="The five-bar in the viewer, a point clicked." loading="lazy"></a><figcaption>The five-bar in the viewer, a point clicked.</figcaption></figure><figure class="shot"><a href="media/fig-shoulder3-shoulder_j2_x_elbow_j3_sweep.png"><img src="media/fig-shoulder3-shoulder_j2_x_elbow_j3_sweep.png" alt="3 joints: a sweep, each cell the fraction of the other joint&#x27;s postures that work." loading="lazy"></a><figcaption>3 joints: a <b>sweep</b>, each cell the fraction of the other joint's postures that work.</figcaption></figure><figure class="shot"><a href="media/10-shoulder3.jpg"><img src="media/10-shoulder3.jpg" alt="The 3-joint shoulder in the viewer." loading="lazy"></a><figcaption>The 3-joint shoulder in the viewer.</figcaption></figure><figure class="shot"><a href="media/fig-ur5e-joint_ranges.png"><img src="media/fig-ur5e-joint_ranges.png" alt="UR5e: each joint&#x27;s limits against the range the working solutions actually use." loading="lazy"></a><figcaption>UR5e: each joint's limits against the range the working solutions actually use.</figcaption></figure><figure class="shot"><a href="media/fig-ur5e-shoulder_lift_j2_x_elbow_j3_sweep.png"><img src="media/fig-ur5e-shoulder_lift_j2_x_elbow_j3_sweep.png" alt="UR5e: shoulder lift × elbow, swept over the other joints." loading="lazy"></a><figcaption>UR5e: shoulder lift × elbow, swept over the other joints.</figcaption></figure></div>
 </section>
 
+<section id="placement">
+<div class="section-head"><h2>Where to put the robot</h2>
+<p>Give a box-shaped workspace (a belt, a bin, a table) and say which of the six base numbers are free. <code>placement.optimise</code>
+searches them against the saved reach map, nothing re-solved, and ranks the options by coverage, then by a secondary preference
+(highest, lowest, most margin). The workspace kind changes the answer a lot: reachable, top down, hemisphere and dexterous are
+judged against the world's down, so a hanging or tilted base is scored on what is top down in the world.</p></div>
+<figure class="feature-video"><video autoplay muted loop playsinline controls preload="metadata" poster="media/placement-poster.jpg"><source src="media/placement-hero.mp4" type="video/mp4"></video><figcaption>The placement viewer on the UR5e URDF, recorded from the running viewer in headless Chrome: <b>Optimise</b> puts the base where it covers a 600 × 400 × 200 mm box, the box widened to 1.7 m, slices stepped through, then the same search for <b>top down</b>.</figcaption></figure>
+<div class="grid grid-2"><figure class="shot"><a href="media/placement-01-optimised.jpg"><img src="media/placement-01-optimised.jpg" alt="Optimised for reachable: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up." loading="lazy"></a><figcaption>Optimised for <b>reachable</b>: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up.</figcaption></figure><figure class="shot"><a href="media/placement-02-wide-gaps.jpg"><img src="media/placement-02-wide-gaps.jpg" alt="Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches." loading="lazy"></a><figcaption>Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches.</figcaption></figure><figure class="shot"><a href="media/placement-04-slice-x.jpg"><img src="media/placement-04-slice-x.jpg" alt="A slice across the box: per layer, the reach map on that plane and the points it misses." loading="lazy"></a><figcaption>A slice across the box: per layer, the reach map on that plane and the points it misses.</figcaption></figure><figure class="shot"><a href="media/placement-06-optimised-top-down.jpg"><img src="media/placement-06-optimised-top-down.jpg" alt="Re-optimised for top down (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up." loading="lazy"></a><figcaption>Re-optimised for <b>top down</b> (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up.</figcaption></figure></div>
+<p class="footnote">Live: <code>python -m robot_reach placement &lt;saved result&gt;</code>. In Python: <code>robot_reach.placement</code>
+(<code>ReachGrid</code>, <code>WorkBox</code>, <code>Param.free / fixed</code>, <code>optimise</code>), with the arm's body kept clear of
+the belt plane by default. For a single height over a belt there is <code>robot_reach.mounting</code>.</p>
+</section>
+
+<section id="ready">
+<div class="section-head"><h2>Ready and rest poses, by weighted criteria</h2>
+<p>A ready pose waits over the work: quick to every item, near them, clear of what passes underneath, out of the camera's view,
+cheap to hold. Candidates are measured once into a table, so scoring is pure and fast and the weights and item height are
+sliders. The pick becomes a robot_msgs <code>NamedPose</code>.</p></div>
+<figure class="feature-video"><video autoplay muted loop playsinline controls preload="metadata" poster="media/ready-poster.jpg"><source src="media/ready-hero.mp4" type="video/mp4"></video><figcaption>The ready-pose viewer on a UR5e + Robotiq 2F-85 beside a belt under an overhead camera, recorded 2026-12-01 from the running viewer: weights and item height as sliders, ranks stepped through, the <b>rest</b> preset, colour by the camera's view.</figcaption></figure>
+<div class="grid grid-2"><figure class="shot"><a href="media/ready-01-ready.jpg"><img src="media/ready-01-ready.jpg" alt="Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time." loading="lazy"></a><figcaption>Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time.</figcaption></figure><figure class="shot"><a href="media/ready-02-tall-items.jpg"><img src="media/ready-02-tall-items.jpg" alt="Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up)." loading="lazy"></a><figcaption>Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up).</figcaption></figure><figure class="shot"><a href="media/ready-04-rest.jpg"><img src="media/ready-04-rest.jpg" alt="The rest preset: a different weighting, a pose that holds itself with the least torque, out of the way." loading="lazy"></a><figcaption>The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way.</figcaption></figure><figure class="shot"><a href="media/ready-05-colour-camera.jpg"><img src="media/ready-05-colour-camera.jpg" alt="Colour by out of the camera&#x27;s view: how much of the belt each pose hides from the overhead camera." loading="lazy"></a><figcaption>Colour by <b>out of the camera's view</b>: how much of the belt each pose hides from the overhead camera.</figcaption></figure></div>
+<p class="footnote">Live: <code>python -m robot_reach ready ur5e_belt</code> (needs the UR5e and Robotiq 2F-85 URDFs). In Python:
+<code>robot_reach.ready.ready_pose(arm, zone, camera, "ready")</code>; for gates, a Pareto set and a NamedPose-ready record,
+<code>robot_reach.goals.solve(study, PoseGoal(...))</code>.</p>
+</section>
+
 <section class="promises">
 <div class="promise"><strong>It never trusts a solver's OK</strong><p>Every IK answer is re-checked from the maths (joint limits, the FK round trip, duplicates, torque, singularity), and the collision reasons your FK or IK return are kept. A lazy solver cannot overclaim.</p></div>
 <div class="promise"><strong>It computes once</strong><p>The result log is npz + JSON, no pickle. A viewer, a notebook or another package reads the same numbers; nothing recomputes to look.</p></div>
@@ -260,7 +298,7 @@ motor torque, or a linkage that cannot close.</p></div>
 <p>Every cell ran as shown; the outputs are the real ones: an arm from two functions, any DOF, a saved UR5e map queried the
 way a downstream package would, a conveyor belt, a URDF, robot_msgs, someone else's viser scene. Download
 <a href="reach_worked_example.ipynb">the notebook</a> or <a href="reach_worked_example.py">the script</a>; it runs against a
-local checkout (robot_reach and robot_msgs are not on PyPI yet).</p></div>
+checkout of the <a href="https://github.com/zacharyyamaoka/robot_reach">repository</a>.</p></div>
 <details class="fold"><summary>Show all 15 cells and their output</summary><div class="doc"><div class="code"><span class="lang">python</span><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -664,7 +702,7 @@ passed in as pure batched numpy functions, or built from a URDF / <code>RobotDes
 computes once where the arm can go and which postures work, with one status code for every "why not".
 The result is plain arrays on disk; the viser viewer shows it and recomputes on demand in its Python
 backend; anything downstream reads the same arrays.</p>
-<p>This page describes the API <strong>as it is on <code>main</code></strong> (2026-11-23). The worked example runs every call
+<p>This page describes the API <strong>as it is on <code>main</code></strong> (2026-11-24). The worked example runs every call
 below: <a href="reach_worked_example.py"><code>notebooks/reach_worked_example.py</code></a> (executed copy:
 <code>reach_worked_example.ipynb</code>). What a typed downstream API could look like next is in
 <code>docs/proposals/</code> and section G of <code>reports/reach-proposals-2026-11-23.html</code>; those are proposals, not code.</p>
@@ -919,7 +957,109 @@ belt = rr.Box(center=(0.6, 0, 0.15), size=(0.5, 0.8, 0.2))
 over_belt = belt.contains(m.positions) &amp; m.workspace(&quot;four_dof&quot;)  # top-down pickable over the belt
 fine = rr.reach_map(arm, belt.grid(0.05), rr.OrientationSet.sample())   # finer map of one volume
 </code></pre>
-<p>There is no <code>ReachMap.sample()</code> or typed query object yet; that is what the proposals are about.</p>
+<h3>4b. The workspace API: regions you sample from (<code>robot_reach.workspace</code>)</h3>
+<p>Zach's pick P1 (proposals round 2, G′), made general underneath (2026-11-24).</p>
+<pre><code class="language-python">ws = result.workspace()                       # ReachableWorkspace(chain, frame, positions, rotations, every checked IK solution)
+ws.dexterous.sample(n, rng)                   # PoseSamples (n,)
+ws.hemisphere.inside(belt).only(elbow=&quot;up&quot;).sample_pairs(n, rng)   # (n, 2)
+ws.regions[&quot;dexterous&quot;] == ws.region(&quot;dexterous&quot;) == ws.dexterous  # attributes are aliases
+ws.regions.register(&quot;belt_pick&quot;, ws.top_down.inside(belt))         # then ws.belt_pick, ws.top_down.belt_pick
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Returns</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ReachResult.workspace(*, frame="base_link", base_xyz=(0,0,0))</code></td>
+<td><code>ReachableWorkspace</code></td>
+<td>also <code>ReachableWorkspace.from_reach_map(m, voxel_size=)</code></td>
+</tr>
+<tr>
+<td><code>ws.regions</code></td>
+<td><code>Regions</code> (Mapping)</td>
+<td><code>[name]</code>, iteration, <code>.register(name, region, *, parent=None)</code>, <code>.parent(name)</code>, <code>.children(name)</code></td>
+</tr>
+<tr>
+<td><code>ws.region(name)</code>, <code>ws.full/.reachable/.top_down/.hemisphere/.dexterous</code>, <code>ws.&lt;registered&gt;</code></td>
+<td><code>WorkspaceRegion</code></td>
+<td>built-ins nest in that order</td>
+</tr>
+<tr>
+<td><code>ws.only(allowed=None, **choices)</code></td>
+<td><code>ReachableWorkspace</code></td>
+<td>same as filtering every region</td>
+</tr>
+<tr>
+<td><code>ws.from_spec(spec)</code></td>
+<td><code>WorkspaceRegion</code></td>
+<td>rebuilds a <code>spec()</code> (box / cylinder zones)</td>
+</tr>
+<tr>
+<td><code>region.inside(zone)</code></td>
+<td>region</td>
+<td>zone = anything with <code>contains(points)</code>: <code>rr.Box</code>, <code>rr.Cylinder</code></td>
+</tr>
+<tr>
+<td><code>region.only(allowed=None, **choices)</code></td>
+<td>region</td>
+<td><code>elbow="up"</code>, <code>wrist=("J5+","J5−")</code>; membership re-judged; unknown question → ValueError</td>
+</tr>
+<tr>
+<td><code>region.within(deg)</code></td>
+<td>region</td>
+<td>only orientations within <code>deg</code> of straight down</td>
+</tr>
+<tr>
+<td><code>region.regions</code>, <code>region.region(name)</code>, <code>region.&lt;sub&gt;</code></td>
+<td>regions</td>
+<td>registered sub-regions, carrying this region's filters</td>
+</tr>
+<tr>
+<td><code>region.sample(n, rng)</code> / <code>.sample_pairs(n, rng, *, same_configuration=True)</code> / <code>.sample_waypoints(n, k, rng, ...)</code></td>
+<td><code>PoseSamples</code></td>
+<td>uniform over poses; k distinct poses per draw</td>
+</tr>
+<tr>
+<td><code>region.contains(points)</code></td>
+<td>(N,) bool</td>
+<td>the grid voxel the point falls in</td>
+</tr>
+<tr>
+<td><code>region.nearest_ok_pose(T, *, m_per_rad=0.1)</code></td>
+<td><code>NearestPose(pose, q, distance_m, angle_deg, configuration)</code></td>
+<td>T is 4x4 or a position</td>
+</tr>
+<tr>
+<td><code>region.spec()</code></td>
+<td>dict (JSON)</td>
+<td>schema <code>robot_reach.region.v1</code></td>
+</tr>
+<tr>
+<td><code>region.to_sampler(*, same_configuration=True)</code></td>
+<td><code>PoseSampler</code></td>
+<td>draw-only; <code>.save(path)</code> / <code>PoseSampler.load(path)</code></td>
+</tr>
+<tr>
+<td><code>region.as_reach_map_like()</code></td>
+<td>namespace</td>
+<td>robot_trajectories' duck type: <code>joint_names, joint_solutions, valid_mask, reach_scores</code></td>
+</tr>
+<tr>
+<td><code>len(region)</code>, <code>.positions</code>, <code>.voxel_mask</code>, <code>.n_solutions</code>, <code>.count_by_configuration()</code></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><code>PoseSamples</code>: <code>pose (...,4,4)</code>, <code>q (...,dof)</code>, <code>configuration</code>, <code>configuration_name(*i)</code>, and at the edge
+<code>poses()</code> → <code>robot_msgs.geometry.Pose</code> list, <code>joint_states()</code> → <code>robot_msgs.sensor.JointState</code> list.
+One chain is implemented; a workspace records its chain, frame and base placement so a cell of several
+chains can be added without changing the region type.</p>
 <h3>5. Look: viser</h3>
 <pre><code class="language-python">result.display()                              # blocks; the viewer recomputes live in Python
 from robot_reach.overlay import add_reach_map
@@ -976,8 +1116,8 @@ poses and joint vectors in radians, SI. It is the shared vocabulary only at thes
 duck-typed through <code>to_urdf_string()</code>; robot_reach never imports it.</p>
 <p>A consumer that wants messages for a reach solution builds them from the arrays (worked example §7):
 <code>robot_msgs.geometry.Pose.from_matrix(m.target(p, o))</code>, <code>robot_msgs.sensor.JointState(name=m.joint_names,
-position=q)</code>, <code>robot_msgs.manipulation.NamedPose(...)</code>. robot_reach does not return <code>Pose</code>, <code>JointState</code> or
-a workspace message itself today; a typed workspace hand-off is in the proposals.</p>
+position=q)</code>, <code>robot_msgs.manipulation.NamedPose(...)</code>. <code>PoseSamples.poses()</code> / <code>.joint_states()</code> return <code>Pose</code> / <code>JointState</code> (§4b). Not in robot_msgs yet: a
+<code>manipulation.ReachableWorkspace</code> message holding §4b's arrays, with <code>WorkspaceRegion.spec()</code> as its query data.</p>
 <h3>Run it</h3>
 <pre><code class="language-bash">uv run --project /home/bam/robot_reach --extra viz python /home/bam/robot_reach/notebooks/reach_worked_example.py
 </code></pre></div></details>
@@ -988,9 +1128,9 @@ a workspace message itself today; a typed workspace hand-off is in the proposals
 <path d="M4 46 H24" stroke="var(--pt-logo-body)" stroke-width="4" stroke-linecap="round"/>
 <path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
-<circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="#example">worked example</a>.</p></section>
+<circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="https://github.com/zacharyyamaoka/robot_reach">source on GitHub</a>.</p></section>
 </main>
-<footer>robot_reach (BAM Reach v2) · MIT · every number and picture on this page was produced by the code at 31ccc1e, built 2026-11-23.</footer>
+<footer><a href="https://github.com/zacharyyamaoka/robot_reach">robot_reach</a> · MIT · every number and picture on this page was produced by the code at 5ae5fd2, built 2026-12-06.</footer>
 <script>
 document.querySelector('.theme').addEventListener('click',function(){var r=document.documentElement,dark=r.classList.contains('is-dark');r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('rr-theme',r.dataset.theme)}catch(e){}sync()});
 function sync(){var r=document.documentElement,t=r.dataset.theme;r.classList.toggle('is-dark',t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)}sync();

@@ -1,5 +1,7 @@
 # robot_reach — BAM Reach v2
 
+**Landing page: https://zacharyyamaoka.github.io/robot_reach/** (quickstart with its real output, the viewer, robot placement and ready poses, recorded from the running viewers).
+
 Reachability of any arm, in **Cartesian space** and **joint space**, from FK and IK passed in as
 pure functions. Compute once, save the result, look at it in viser any time later.
 
