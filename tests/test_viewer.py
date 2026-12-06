@@ -114,3 +114,34 @@ def test_overlay_draws_into_a_foreign_server(results):
         ov.remove()
     finally:
         server.stop()
+
+
+def test_point_sets_get_one_checkbox_each_and_toggle_their_drawing():
+    from robot_reach import OrientationSet, points
+    from robot_reach.viewer import ReachViewer
+
+    T = np.eye(4)
+    T[:3, :3] = np.diag([1.0, -1.0, -1.0])
+    T[:3, 3] = (0.5, 0.0, 0.15)
+    far = T.copy()
+    far[:3, 3] = (1.3, 0.0, 0.1)
+    result = rr.analyze(ur5e(), step=0.25, orientations=OrientationSet.sample(tilt_step_deg=90, n_rolls=4), points=[
+        points.lattice("belt", rr.Box((0.55, 0.0, 0.1), (0.2, 0.3, 0.1)), step=0.1), points.pose("pick/01", T), points.pose("too_far", far)])
+    v = ReachViewer(result)
+    try:
+        assert list(v.g_sets) == ["bubble", "belt", "pick/01", "too_far"]
+        assert v.g_sets["belt"].label.startswith("belt · 24 pts @ 100 mm · top-down")
+        assert v.g_sets["pick/01"].label == "pick/01 · pose ✓ 8 IK solutions"
+        assert v.g_sets["too_far"].label == "too_far · pose ✗ no IK solution"
+        belt = v.set_overlays["belt"]
+        assert belt.visible and len(belt.shown_index) > 0 and belt.step == pytest.approx(0.1)
+        v._set_toggled("belt", False)
+        assert not v.set_overlays["belt"].visible and len(v.set_overlays["belt"].shown_index) == 0
+        v._set_toggled("bubble", False)
+        assert len(v.overlay.shown_index) == 0 and len(v.visible_index) == 0
+        v._set_toggled("bubble", True)
+        assert len(v.overlay.shown_index) > 0
+        v._set_toggled("belt", True)
+        assert len(v.set_overlays["belt"].shown_index) > 0
+    finally:
+        v.stop()

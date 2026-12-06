@@ -7,14 +7,20 @@
     result.save("out/ur5e")            # the result log
     reach.load("out/ur5e").display()   # view it in viser, any time later
     reach.load("out/ur5e").workspace().dexterous.sample(3, rng)   # checked poses downstream
+
+    from robot_reach import points     # named point sets: generators -> PointSet -> one analysis
+    result = reach.analyze(ur5e(), points=[points.lattice("belt", belt, step=0.025), points.pose("pick/01", T)])
+    result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("bin", xyz))
 """
 
+from . import generators, points
 from .analyze import ReachResult, analyze, load
 from .arm import Arm, ArmMesh
 from .codes import CODE_COLORS, CODE_LABELS, LEVEL_NAMES, Code
 from .joint_space import JointMap, JointRanges, joint_map, joint_ranges
 from .orientations import OrientationSet
-from .reach import ReachMap, reach_map
+from .points import PointSet
+from .reach import ReachMap, checked_inverse, reach_map
 from .sampling import Box, Cylinder, FKCloud, fk_cloud
 from .workspace import NearestPose, PoseSampler, PoseSamples, ReachableWorkspace, Regions, WorkspaceRegion
 
@@ -37,11 +43,15 @@ __all__ = [
     "JointRanges",
     "LEVEL_NAMES",
     "OrientationSet",
+    "PointSet",
     "ReachMap",
     "fk_cloud",
     "joint_map",
     "joint_ranges",
     "reach_map",
+    "checked_inverse",
+    "generators",
+    "points",
     "ReachResult",
     "analyze",
     "load",

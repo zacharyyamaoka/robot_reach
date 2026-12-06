@@ -50,7 +50,9 @@ import time
 
 import numpy as np
 
-from .codes import CODE_COLORS, CODE_LABELS, COLORMAPS, DEFAULT_COLORMAP, LEVEL_MEANINGS, LEVEL_NAMES, Code, code_rgb, is_collision, swatch_html
+from .generators import frames as _gen_frames
+from .generators import points as _gen_points
+from .codes import CODE_COLORS, CODE_LABELS, COLORMAPS, DEFAULT_COLORMAP, LEVEL_MEANINGS, LEVEL_NAMES, TRAFFIC, Code, code_rgb, is_collision, swatch_html
 from .joint_space import joint_label, joint_labels, joint_map, ranges_of
 from .orientations import OrientationSet
 from .overlay import COLOR_BY, ReachOverlay, bins, color_mode
@@ -75,12 +77,11 @@ def _deg(q) -> str:
 
 
 def rpy_matrix(rpy_deg) -> np.ndarray:
-    """Roll, pitch, yaw (deg) -> 3x3, R = Rz(yaw) Ry(pitch) Rx(roll) (the URDF convention)."""
-    r, p, y = np.deg2rad(np.asarray(rpy_deg, float))
-    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
-    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-                     [-sp, cp * sr, cp * cr]])
+    """Roll, pitch, yaw (deg) -> 3x3, R = Rz(yaw) Ry(pitch) Rx(roll) (the URDF convention): robot_msgs'
+    `euler_to_matrix`, which takes radians (bit-identical to the copy that lived here)."""
+    from robot_msgs.geometry.rotations import euler_to_matrix
+
+    return euler_to_matrix(*np.deg2rad(np.asarray(rpy_deg, float)))
 
 
 def matrix_rpy(R) -> np.ndarray:
@@ -113,8 +114,8 @@ def box_orientations(R_box, max_tilt_deg: float, tilt_step_deg: float, roll_step
 
 def box_positions(center, size, rpy_deg, step) -> np.ndarray:
     """An Ask-here box's grid: `Box.grid` in the box's own frame, rotated by `rpy_deg` and moved to `center`."""
-    local = Box((0.0, 0.0, 0.0), tuple(float(v) for v in size)).grid(step)
-    return local @ rpy_matrix(rpy_deg).T + np.asarray(center, float)
+    local = _gen_points.box_lattice(tuple(float(v) for v in size), step)
+    return _gen_points.posed(local, _gen_frames.pose(rpy_matrix(rpy_deg), np.asarray(center, float)))
 
 
 def toggle_choice(selected: set[int], option: int, n_options: int) -> set[int]:
@@ -321,7 +322,7 @@ def collision_note(arm, floor_z) -> str:
 class ReachViewer:
     """One viewer for one or many results (an "Arm" dropdown switches between them)."""
 
-    ROOTS = ("/env", "/fk_cloud", "/arm", "/selection", "/workspace", "/ask")
+    ROOTS = ("/env", "/fk_cloud", "/arm", "/selection", "/workspace", "/ask", "/point_sets")
     _jog_quiet = False  # True while _show_solution moves the Jog sliders to the shown solution (their callbacks then do nothing)
 
     def __init__(self, results, *, host: str = "127.0.0.1", port: int = 0, title: str | None = None):
@@ -393,6 +394,8 @@ class ReachViewer:
         self.layer_reach = None
         self.overlay = None
         self.visible_index = np.zeros(0, int)
+        self.set_overlays = {}  # named point set -> its ReachOverlay (a pose set: None, drawn as a tool frame)
+        self._set_shown = {name: True for name in self.result.points}
         self.pois = []
         self.arm_q = None  # the posture drawn now (None = hidden)
         self.mesh_handles = []
@@ -559,6 +562,8 @@ class ReachViewer:
                 self._build_view_controls(g)
             self.g_cloud = g.add_checkbox("FK cloud", initial_value=self.reach is None, hint=self._cloud_help(plain=True), order=80)
             self.g_cloud_md = g.add_markdown(self._cloud_help(), order=81)
+            if self.result.set_maps:
+                self._build_set_controls(g)
             self.g_cloud.on_update(lambda _e: setattr(self.cloud_handle, "visible", self.g_cloud.value))
 
         if self.reach is not None:
@@ -1116,7 +1121,7 @@ class ReachViewer:
             cut = (axis, float(self.g_cut_at.value), bool(self.home_direction[axis] >= 0))
         # WHY hidden while edited: an edited settings card no longer describes the map on screen
         stale = getattr(self, "_settings_dirty", False) and self.layer_reach is None
-        settings = dict(visible=not stale, kind="all", color_by=self.g_color.value, voxel_scale=float(self.g_voxel.value), blob=self.g_blob.value,
+        settings = dict(visible=not stale and self._set_shown.get("bubble", True), kind="all", color_by=self.g_color.value, voxel_scale=float(self.g_voxel.value), blob=self.g_blob.value,
                         cut=cut, dim=self.sel_point is not None or self.arm_q is not None, colormap=self.g_cmap.value,
                         reverse=bool(self.g_reverse.value), hidden=set(self._hidden))
         with self.lock:
@@ -1126,11 +1131,12 @@ class ReachViewer:
                     self.overlay.remove()
                 self.overlay = ReachOverlay(self.server, reach, parent_frame="/workspace", step=self._layer_step(),
                                             on_select=self._select, **{k: v for k, v in settings.items() if k != "visible"})
-                if stale:
+                if stale or not self._set_shown.get("bubble", True):
                     self.overlay.visible = False
             else:
                 self.overlay.update(**settings)
         self.visible_index = self.overlay.shown_index if not stale else np.zeros(0, int)
+        self._redraw_sets()
         mode = color_mode(reach, self.g_color.value)
         rows = [r for r in self.overlay.bins if r["count"] > 0 or r["key"] == "0"]
         self._sync_legend(rows, mode, reach.n_positions)
@@ -1145,6 +1151,91 @@ class ReachViewer:
         shown = "map hidden: settings edited" if stale else f"{len(self.visible_index):,} of {reach.n_positions:,} grid points shown"
         blob = self.overlay.legend.split("<br>", 1)[1] if "<br>blob" in self.overlay.legend else ""
         self.g_legend.content = f"<small>{shown}{filt}" + (f" · {blob}" if blob else "") + "</small>"
+
+    # ------------------------------------------------------------------ named point sets
+    def _build_set_controls(self, g):
+        """One checkbox per named point set in the Workspace panel: tick to show, untick to hide. "bubble" is the main
+        map; every other set is drawn at its own voxel size (a pose as a tool frame, green = reachable, red = not),
+        coloured like the main map. WHY (docs/proposals/point-sets-2026-12-06.md): a dense belt and the coarse
+        bubble disagree at the edge of reach, so you need to see each on its own."""
+        self.g_sets_md = g.add_markdown("**Point sets** <small>— tick to show; each drawn at its own voxel size</small>", order=70)
+        self.g_sets = {}
+        for i, name in enumerate(self.result.points):
+            h = g.add_checkbox(self._set_label(name), initial_value=True, order=70.01 + i * 0.001, hint=self._set_hint(name))
+            h.on_update(lambda e, name=name: self._set_toggled(name, bool(e.target.value)))
+            self.g_sets[name] = h
+            self._gui_handles.append(h)
+        self._gui_handles.append(self.g_sets_md)
+
+    def _set_label(self, name: str) -> str:
+        """`belt · 189 pts @ 50 mm · top-down 100 %` / `pick/01 · pose ✓ 8 IK solutions` / `too_far · pose ✗ no IK solution`."""
+        m = self.result.points[name]
+        ps = self.result.point_set(name)
+        if ps.kind == "pose":
+            n = int(m.n_solutions.max())
+            if n:
+                return f"{name} · pose ✓ {n} IK solution{'s' if n > 1 else ''}"
+            failed = [Code(int(c)) for c in m.code.reshape(-1) if c not in (Code.PAD, Code.OK)]
+            worst = max(set(failed), key=failed.count) if failed else Code.NO_SOLUTION
+            return f"{name} · pose ✗ {CODE_LABELS[worst]}"
+        step = ps.step
+        text = f"{name} · {m.n_positions:,} pt{'s' if m.n_positions != 1 else ''}" + (f" @ {step * 1000:.0f} mm" if step else "")
+        if m.task != "position":
+            text += " · top-down " + ("not tested" if 4 in m.untested_levels() else f"{100 * np.mean(m.levels() >= 4):.0f} %")
+        return text
+
+    def _set_hint(self, name: str) -> str:
+        source = self.result.point_set(name).source
+        generator = source.get("generator", "?")
+        def short(v):
+            if isinstance(v, float):
+                return f"{v:.4g}"
+            if isinstance(v, dict):
+                return "{" + ", ".join(f"{k}: {short(x)}" for k, x in v.items()) + "}"
+            if isinstance(v, (list, tuple)):
+                return "(" + ", ".join(short(x) for x in v) + ")"
+            return str(v)
+
+        skip = ("generator", "grid_shape_json", "tool_pose", "pose", "grid_shape_points")
+        return (f"{generator}: " + ", ".join(f"{k}={short(v)}" for k, v in source.items() if k not in skip))[:300]
+
+    def _set_toggled(self, name: str, on: bool):
+        self._set_shown[name] = on
+        if name == "bubble":
+            self._redraw_workspace()
+        else:
+            self._redraw_sets()
+
+    def _redraw_sets(self):
+        """Draw (or hide) every named set but the bubble, in the main map's colours, filters and hidden bins."""
+        if not self.result.set_maps or not hasattr(self, "g_color"):
+            return
+        with self.lock:
+            for i, name in enumerate(self.result.set_maps):
+                shown = self._set_shown.get(name, True)
+                root = f"/point_sets/s{i}"
+                m = self._filtered(self.result.set_maps[name])
+                if self.result.point_set(name).kind == "pose":
+                    ok = bool(m.n_solutions.max())
+                    T = m.target(0, 0)
+                    self.server.scene.add_frame(f"{root}/frame", wxyz=tuple(float(v) for v in _wxyz(T[:3, :3])), position=tuple(float(v) for v in T[:3, 3]),
+                                                axes_length=self.extent * 0.06, axes_radius=self.extent * 0.003, visible=shown)
+                    self.server.scene.add_icosphere(f"{root}/dot", radius=self.step * 0.3, position=tuple(float(v) for v in T[:3, 3]),
+                                                    color=TRAFFIC["good"] if ok else TRAFFIC["bad"], visible=shown)
+                    continue
+                settings = dict(kind="all", color_by=self.g_color.value, voxel_scale=float(self.g_voxel.value), colormap=self.g_cmap.value,
+                                reverse=bool(self.g_reverse.value), hidden=set(self._hidden))
+                overlay = self.set_overlays.get(name)
+                if overlay is None or overlay.reach is not m:
+                    if overlay is not None:
+                        overlay.remove()
+                    step = self.result.point_set(name).step or self.step * 0.5
+                    overlay = ReachOverlay(self.server, m, parent_frame=root, step=step, **settings)
+                    self.set_overlays[name] = overlay
+                    if not shown:
+                        overlay.visible = False
+                else:
+                    overlay.update(visible=shown, **settings)
 
     def _layer_step(self) -> float:
         reach = self._current_layer()
