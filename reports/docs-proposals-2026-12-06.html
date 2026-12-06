@@ -1,0 +1,470 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docs Proposals</title><style>
+:root{--bg:#fff;--soft:#f4f6f9;--line:#dde3ea;--text:#14202c;--t2:#425466;--t3:#6b7c8d;--brand:#1f5fa8;--brand-soft:rgba(31,95,168,.09);
+--ok:#1e8a4c;--bad:#c2412d;--amber:#b7791f;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d141c;--soft:#141e29;--line:#253445;--text:#e5ecf3;--t2:#a9b8c7;--t3:#7d8fa1;--brand:#6fb0ff;--brand-soft:rgba(111,176,255,.12);--ok:#4cc27e;--bad:#ff7a66;--amber:#f0b54a}}
+:root[data-theme="dark"]{--bg:#0d141c;--soft:#141e29;--line:#253445;--text:#e5ecf3;--t2:#a9b8c7;--t3:#7d8fa1;--brand:#6fb0ff;--brand-soft:rgba(111,176,255,.12);--ok:#4cc27e;--bad:#ff7a66;--amber:#f0b54a}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 80px} a{color:var(--brand)}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px} h2{font-size:21px;margin:0} h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--t3);margin:18px 0 6px}
+.verdict{font-size:17px;border-left:4px solid var(--brand);padding:10px 14px;background:var(--brand-soft);border-radius:0 8px 8px 0;margin:14px 0}
+.muted{color:var(--t3)} .small{font-size:13px} code{font-family:var(--mono);font-size:.9em;background:var(--soft);padding:1px 4px;border-radius:4px}
+.ok{color:var(--ok);font-weight:600} .bad{color:var(--bad);font-weight:600}
+.hero{margin:18px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.hero video{display:block;width:100%;height:auto}
+.hero figcaption{padding:8px 12px;font-size:13px;color:#425466;background:#f4f6f9}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.proved{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.proved li{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)} .proved b{display:block}
+.tw{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px} th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:bottom}
+td.n,th.n{text-align:center} tr.best td{background:var(--brand-soft)}
+.card{border:1px solid var(--line);border-radius:14px;padding:18px;margin:26px 0;background:var(--bg)}
+.card-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.card-h .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;margin-right:8px;float:left}
+.tool{color:var(--t3);font-size:13px;margin-top:2px}
+.pick{white-space:nowrap;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+.pick:has(input:checked){border-color:var(--brand);background:var(--brand-soft);font-weight:600}
+.thesis{color:var(--t2);margin:12px 0}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.facts div{background:var(--soft);border-radius:8px;padding:8px 10px;font-size:13px} .facts b{display:block;font-size:12px;color:var(--t3);font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1.2fr;gap:20px}
+.ladder{margin:0;padding-left:22px;font-size:14px} .ladder li.built{font-weight:600}
+.badge{font-size:11px;background:var(--ok);color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
+ul{padding-left:20px;margin:4px 0} .cons li::marker{color:var(--bad)}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.shot{margin:0} .shot .frame{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.shot.tall{grid-column:1/-1} .shot.tall .frame{max-height:640px;overflow-y:auto}
+.shot img{display:block;width:100%;height:auto} figcaption{font-size:12.5px;color:var(--t3);margin-top:4px}
+.live{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
+.live iframe{width:100%;height:480px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.btn{border:1px solid var(--brand);background:var(--brand);color:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--brand)}
+.vid{width:100%;border-radius:10px;border:1px solid var(--line);margin:6px 0}
+pre.src{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto;font:12.5px/1.45 var(--mono);max-height:520px}
+.cm{display:block;margin-top:12px;font-size:13px;color:var(--t3)} textarea{width:100%;margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:8px;font:14px system-ui;background:var(--bg);color:var(--text)}
+.packet{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--soft)}
+.fence{font:13px var(--mono);background:#0e1620;color:#e6edf3;border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre}
+.sticky{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+@media (max-width:760px){.grid2,.cols,.shots{grid-template-columns:1fr}.facts{grid-template-columns:1fr 1fr}.card-h{flex-direction:column}}
+</style></head><body><main>
+<div class="muted small">robot_reach · 2026-12-06 · proposals only — site/ and README untouched</div>
+<h1>Five ways to document robot_reach, each with one page actually built</h1>
+<div class="verdict"><b>Recommendation: Example gallery</b> (mkdocs-material + mkdocs-gallery) with the live, self-contained viser
+scene on every page — it is your shape exactly (one script → code, output, figures, orbitable viewer) and the doc tool does
+the work. Take <b>Tested pages</b>'s doctest idea for the pages whose numbers matter, and P4's recordings only
+where the GUI itself is the lesson (placement, ready poses). The one catch: mkdocs-gallery needs Python 3.13 for the docs
+build (it breaks on 3.14) — or the same model on sphinx-gallery.</div>
+
+<figure class="hero"><video src="media/docs-proposals-2026-12-06/report/hero.mp4" poster="media/docs-proposals-2026-12-06/report/hero-poster.jpg" autoplay muted loop playsinline controls></video>
+<figcaption>Hero: a docs page's viewer, recorded from the real <code>ReachViewer</code> and played back by viser's own static
+client from a file on disk — the UR5e map with a page's named points, then the arm clicked at "bin A" on the scene's own
+timeline, then dragged to orbit. No server. (<a href="media/docs-proposals-2026-12-06/report/hero.gif">GIF</a>)</figcaption></figure>
+
+<h3>The five, in one line each</h3><ol><li><a href='#p1'><b>Example gallery</b></a> — mkdocs-material + mkdocs-gallery; ladder by arm; live scene, self-contained player per page; <span class='ok'>build ok</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 5.6 s</span></li><li><a href='#p2'><b>Executed notebooks</b></a> — jupytext + nbclient/nbmake + nbconvert (or Jupyter Book); ladder by API layer; live scene inline in the notebook output; <span class='ok'>1 passed in 19.47s</span> · <span class='muted'>no mutant run</span> · <span class='muted'>build 49.9 s</span></li><li><a href='#p3'><b>The family&#x27;s static site</b></a> — site/build_site.py + robot_trajectories&#x27; Session + robotmsgs.com&#x27;s shared viser client; ladder by QUESTION; live scene through ONE shared 0.8 MB client + a ~200 kB scene per page; <span class='ok'>1 passed in 0.30s</span> · <span class='muted'>no mutant run</span> · <span class='muted'>build 2.4 s</span></li><li><a href='#p4'><b>Recorded viewer tour</b></a> — mkdocs-material + pymdownx.snippets + headless-Chrome recordings; ladder by viewer feature; video + stills of the LIVE viewer; <span class='ok'>1 passed in 1.43s</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 0.6 s</span></li><li><a href='#p5'><b>Tested pages</b></a> — mkdocs-material + Sybil (doctest in Markdown) + scene replays; ladder by YOUR arm; live animated replay; <span class='ok'>16 passed in 1.48s</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 0.5 s</span></li></ol>
+
+<h3>What I proved about embedding the viser viewer in a page</h3>
+<ul class="proved"><li><b>Works from file://, offline, in an iframe</b>viser 1.1.1&#x27;s `StateSerializer.as_html()` recipe: the stock 0.8 MB client with the scene as base64 in `window.__VISER_EMBED_DATA__`. Opened from disk in headless Chrome: rendered, 0 console errors, 0 failed requests.</li><li><b>It is the REAL viewer, not a re-drawing</b>`ReachViewer(result, port=0)` builds the viewer as `display()` does, then `server.get_scene_serializer()` snapshots its scene. Scenes are small: 137–158 kB (RR, five-bar, UR5e map + arm).</li><li><b>Orbit and zoom work; the GUI panels do not come along</b>Mouse-drag orbit changed the view (screenshots differ). The serializer drops GUI messages by design, so panels, sliders and anything that runs Python (click → solve, Compute) need the live viewer — or a video (P4).</li><li><b>It can tell a story: a replay on its own timeline</b>`insert_sleep()` between viewer actions records a loop: 4 s of the whole map, then the scripted click (`select_nearest`), then each answer for 1.2 s. The player shows a timeline with pause and speed.</li><li><b>The camera can be framed — but only by URL</b>The recording holds no camera. viser&#x27;s client reads `?initialCameraPosition=…&amp;initialCameraLookAt=…` (verified: two shots, with and without, differ over the whole frame). The self-contained player writes them into its own URL before boot; a srcdoc iframe (viser&#x27;s stock `show()`) cannot, so P2&#x27;s scene sits at the default view.</li><li><b>A shared client needs http</b>robotmsgs.com&#x27;s one-client pattern loads the scene with a synchronous XHR, which Chrome blocks on file://. Served (as GitHub Pages does) it worked: 200s for client and scene, scene rendered.</li><li><b>Headless-only artefact</b>&#x27;Software WebGL rendering detected&#x27; is viser&#x27;s toast under SwiftShader; it never shows on a GPU. Hidden in these captures, as site/record_media.py does.</li></ul>
+<p class="small muted">Proof code: <code>docs/docs_proposals/scene_capture.py</code> (record + players + <code>_repr_html_</code>),
+<code>docs/docs_proposals/shoot.py</code> (headless Chrome, the headless-viser skill's launch flags). Every screenshot below was
+looked at.</p>
+
+<h3>Criteria, then scores</h3>
+<p class="small">Criteria and weights come from your daily note; the scores are my judgement after building each sample (1–5).</p>
+<div class='tw'><table><tr><th>Proposal</th><th class='n' title='your ladder: each page one use case, climbing to the full library'>One use case per page, trivial → full<br><span class='muted'>25 %</span></th><th class='n' title='the viser output beside the code; orbitable beats a picture'>Viewer output on the page, live<br><span class='muted'>20 %</span></th><th class='n' title='every page&#x27;s code runs in CI and a wrong page goes red (mutation-checked here)'>Docs can&#x27;t rot<br><span class='muted'>20 %</span></th><th class='n' title='a maintained doc tool does the work; we write content, not a site generator'>Off-the-shelf, little to own<br><span class='muted'>15 %</span></th><th class='n' title='robot_trajectories / robotmsgs.com / the robot_reach landing page'>Consistent with the robot-sdk sites<br><span class='muted'>10 %</span></th><th class='n' title='days to write and wire the whole ladder'>Effort to a 10-page ladder<br><span class='muted'>10 %</span></th><th class='n'>Weighted</th></tr><tr class='best'><td><a href='#p1'>1 · Example gallery</a></td><td class='n'>5</td><td class='n'>5</td><td class='n'>4</td><td class='n'>5</td><td class='n'>3</td><td class='n'>4</td><td class='n'><b>4.50</b></td></tr><tr><td><a href='#p2'>2 · Executed notebooks</a></td><td class='n'>4</td><td class='n'>4</td><td class='n'>4</td><td class='n'>5</td><td class='n'>2</td><td class='n'>4</td><td class='n'><b>3.95</b></td></tr><tr><td><a href='#p3'>3 · The family&#x27;s static site</a></td><td class='n'>4</td><td class='n'>5</td><td class='n'>4</td><td class='n'>2</td><td class='n'>5</td><td class='n'>3</td><td class='n'><b>3.90</b></td></tr><tr><td><a href='#p4'>4 · Recorded viewer tour</a></td><td class='n'>4</td><td class='n'>2</td><td class='n'>3</td><td class='n'>4</td><td class='n'>3</td><td class='n'>2</td><td class='n'><b>3.10</b></td></tr><tr><td><a href='#p5'>5 · Tested pages</a></td><td class='n'>4</td><td class='n'>5</td><td class='n'>5</td><td class='n'>4</td><td class='n'>3</td><td class='n'>4</td><td class='n'><b>4.30</b></td></tr></table></div>
+
+
+<section class="card" id="p1">
+  <header class="card-h">
+    <div><span class="num">1</span><h2>Example gallery</h2><div class="tool">mkdocs-material + mkdocs-gallery</div></div>
+    <label class="pick"><input type="radio" name="pick" value="p1"> pick this</label>
+  </header>
+  <p class="thesis">Each page is ONE runnable script (sphinx-gallery format). The docs build runs it and lays out the prose, the code, what it printed, its matplotlib figures and — through the script&#x27;s last expression — the viewer&#x27;s live 3-D scene. The gallery index gets a thumbnail per example.</p>
+  <div class="facts">
+    <div><b>Ladder</b><span>by arm, trivial → full: one joint, then two, then a closed chain, 3-D, 6-DOF, a URDF, a gripper, then what you do with the map</span></div>
+    <div><b>Viewer on the page</b><span>live scene, self-contained player per page (~1.0 MB: viser&#x27;s 0.8 MB client + a ~140 kB scene), camera baked in</span></div>
+    <div><b>Docs can't rot</b><span>the docs build IS the test: `mkdocs build --strict` fails when an example raises</span></div>
+    <div><b>Sample, measured</b><span><span class='ok'>build ok</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 5.6 s</span></span></div>
+    <div><b>Effort</b><span>~1.5 days for 13 pages (the examples mostly exist in notebooks/ and examples.py); a `ReachResult.embed()` helper.</span></div>
+    <div><b>Weighted score</b><span><b>4.50</b> / 5</span></div>
+  </div>
+  <div class="cols">
+    <div><h3>The pages</h3><ol class="ladder"><li class=''>Pendulum: one joint, a circle</li><li class='built'>RR: every point has two answers <span class=badge>built</span></li><li class=''>Five-bar: an FK that fails</li><li class=''>3-joint shoulder: into 3-D, a floor</li><li class=''>UR5e: orientations and workspace levels</li><li class=''>IK configurations: shoulder · elbow · wrist</li><li class=''>Any URDF, with meshes</li><li class=''>+ a gripper: reach of the fingers</li><li class=''>Named points, poses, regions (coarse bubble, fine region)</li><li class=''>Sample a workspace for a task</li><li class=''>Place the base over a belt</li><li class=''>Ready and rest poses</li><li class=''>Draw into your own viser scene</li></ol></div>
+    <div><h3>Pros</h3><ul><li>Exactly your shape: one script = one page = code, output, figures, live viewer, in that order.</li><li>Stock tool does the layout, the run, the figure capture, thumbnails and &#x27;download .py / .ipynb&#x27; per page.</li><li>The viewer needs no plugin: the last expression&#x27;s `_repr_html_` is captured by the gallery&#x27;s stock rule.</li><li>Every example is also a plain script a user can run, and an .ipynb.</li></ul><h3>Cons</h3><ul class="cons"><li>mkdocs-gallery 0.10.4 (latest) still calls `ast.Str`, removed in Python 3.14: it cannot parse an example on this repo&#x27;s 3.14 venv (measured). The docs job runs on 3.13 — or switch to sphinx-gallery (Sphinx).</li><li>A second site next to the hand-built landing page (or the landing page becomes its home page).</li><li>Scenes written during the run are copied into the site after the build (one hook line in a real setup).</li><li>viser&#x27;s ViewCube is drawn at full size in a 480 px frame.</li></ul></div>
+  </div>
+  <h3>The sample page, built and captured</h3>
+  <div class='live' data-src='media/docs-proposals-2026-12-06/p1/site/generated/gallery/scenes/02_rr.viser.html'><button type='button' class='btn'>▶ Load this page's live scene here</button><span class='muted small'>the self-contained player (~1 MB), from disk; drag to orbit</span></div>
+  <div class="shots"><figure class='shot tall'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p1-page.jpg' alt='The built page (mkdocs-material). Top to bottom: prose, code, Out:, figures, viewer.' loading='lazy'></div><figcaption>The built page (mkdocs-material). Top to bottom: prose, code, Out:, figures, viewer.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p1-embed-a.jpg' alt='Its viewer, live in the page: the map coloured by number of IK answers…' loading='lazy'></div><figcaption>Its viewer, live in the page: the map coloured by number of IK answers…</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p1-embed-b.jpg' alt='…then, on the scene&#x27;s own timeline, the point clicked and the arm there.' loading='lazy'></div><figcaption>…then, on the scene&#x27;s own timeline, the point clicked and the arm there.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p1-gallery.jpg' alt='The gallery index mkdocs-gallery makes, one card per example.' loading='lazy'></div><figcaption>The gallery index mkdocs-gallery makes, one card per example.</figcaption></figure></div>
+  <p class="small">Open the built page: <a href="media/docs-proposals-2026-12-06/p1/site/generated/gallery/plot_02_rr_two_answers/index.html">p1/site/generated/gallery/plot_02_rr_two_answers/index.html</a>
+   · source <code>docs/docs_proposals/p1_gallery/examples/plot_02_rr_two_answers.py</code></p>
+  <details><summary>The page's source, as it ran</summary><pre class="src">&quot;&quot;&quot;
+02 · RR arm: every point has two answers
+========================================
+
+A planar two-joint arm (shoulder + elbow). Rung 01 had one IK answer per point; here every reachable point has
+**two** (elbow up and elbow down), and robot_reach keeps both, each with its own status code. A floor 15 cm under
+the shoulder and the motors&#x27; torque limits knock some of them out, and the map says which and why.
+&quot;&quot;&quot;
+
+# %%
+# The arm, its analysis, saved
+# ----------------------------
+# ``rr.analyze`` samples the joints (FK cloud), solves IK on a grid bounded by that cloud, and maps the joint space.
+import numpy as np
+
+import robot_reach as rr
+from robot_reach.robots import rr as rr_arm
+
+arm = rr_arm()  # L1 0.30 m, L2 0.25 m, vertical plane
+result = rr.analyze(arm, floor_z=-0.15)
+print(result.summary()[&quot;reach&quot;][&quot;branch_codes&quot;])
+
+# %%
+# One point, both answers
+# -----------------------
+# ``arm.inverse`` returns every branch, ``(N, S, dof)``, with a ``Code`` per branch; ``arm.check`` re-judges them
+# (limits, torque, floor), so a solver cannot overclaim.
+T = np.eye(4)
+T[:3, 3] = (0.30, 0.0, 0.20)
+q, code = arm.inverse(T[None])
+checked = arm.check(q[0], floor_z=-0.15)
+for branch, (qq, c) in enumerate(zip(q[0], checked)):
+    print(f&quot;branch {branch}: q = {np.rad2deg(qq).round(1)} deg -&gt; {rr.Code(int(c)).name}&quot;)
+
+# %%
+# The joint-space picture
+# -----------------------
+# Shoulder x elbow, every cell one posture, coloured by its code: the white band is where it works.
+from robot_reach.plots import figures
+
+fig = figures(result)[&quot;shoulder (J1) × elbow (J2): slice&quot;]
+
+# %%
+# The viewer
+# ----------
+# ``result.display()`` opens the live viser viewer. Below is the same viewer&#x27;s 3-D scene, recorded at build time with
+# that point selected: drag to orbit, scroll to zoom, the timeline replays its answers.
+from scene_capture import scene  # noqa: E402  (proposal helper; would ship as result.embed())
+
+scene(result, &quot;scenes&quot;, &quot;02_rr&quot;, rel=&quot;../scenes/&quot;, select=(0.30, 0.0, 0.20), walk=2, color_by=&quot;IK solutions&quot;)
+</pre></details>
+  <label class="cm">Comments on Example gallery<textarea data-key="p1" rows="3" placeholder="what to keep, what to change"></textarea></label>
+</section>
+<section class="card" id="p2">
+  <header class="card-h">
+    <div><span class="num">2</span><h2>Executed notebooks</h2><div class="tool">jupytext + nbclient/nbmake + nbconvert (or Jupyter Book)</div></div>
+    <label class="pick"><input type="radio" name="pick" value="p2"> pick this</label>
+  </header>
+  <p class="thesis">Each page is a notebook. The source of truth is a jupytext `.py` (clean diffs); CI executes it with `pytest --nbmake`; the executed notebook is the page. The viewer is viser&#x27;s OWN stock `get_scene_serializer().show()`: an &lt;iframe srcdoc&gt; in the cell output — zero helper code.</p>
+  <div class="facts">
+    <div><b>Ladder</b><span>by API layer: the outer API first (analyze → save → load → display, your own pseudo-code), then open each call up</span></div>
+    <div><b>Viewer on the page</b><span>live scene inline in the notebook output (srcdoc, ~1.3 MB page); no camera control</span></div>
+    <div><b>Docs can't rot</b><span>`pytest --nbmake` executes every notebook; a cell that raises is red</span></div>
+    <div><b>Sample, measured</b><span><span class='ok'>1 passed in 19.47s</span> · <span class='muted'>no mutant run</span> · <span class='muted'>build 49.9 s</span></span></div>
+    <div><b>Effort</b><span>~1.5 days (the worked-example notebook already splits into most of these).</span></div>
+    <div><b>Weighted score</b><span><b>3.95</b> / 5</span></div>
+  </div>
+  <div class="cols">
+    <div><h3>The pages</h3><ol class="ladder"><li class='built'>analyze → save → load → display <span class=badge>built</span></li><li class=''>What a result holds: cloud, map, joint maps, ranges</li><li class=''>An Arm is two functions (pendulum)</li><li class=''>Every IK branch, every code (RR, five-bar)</li><li class=''>Orientations and workspace levels (UR5e)</li><li class=''>Joint-space pictures</li><li class=''>From a URDF / RobotDescription</li><li class=''>The workspace API: regions and sampling</li><li class=''>Named points, poses, regions</li><li class=''>Placement</li><li class=''>Ready / rest poses</li><li class=''>Overlay in your own scene</li></ol></div>
+    <div><h3>Pros</h3><ul><li>The most stock path of all five: viser ships `serializer.show()` for exactly this; nbmake, jupytext, nbconvert are standard.</li><li>Users can open any page in Jupyter / Colab and run it.</li><li>Mirrors your outer-API pseudo-code exactly on page 1.</li></ul><h3>Cons</h3><ul class="cons"><li>srcdoc pages can&#x27;t take viser&#x27;s camera URL params: every scene opens at viser&#x27;s default view.</li><li>viser&#x27;s startup banner lands in the cell output (it did here) unless wrapped.</li><li>GitHub&#x27;s notebook preview strips iframes: on github.com the viewer is missing.</li><li>Notebooks pull toward long pages; &#x27;one use case per page&#x27; needs discipline, not tooling.</li><li>Each page carries its own copy of the 0.8 MB client.</li></ul></div>
+  </div>
+  <h3>The sample page, built and captured</h3>
+  
+  <div class="shots"><figure class='shot tall'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p2-page.jpg' alt='The executed notebook rendered by nbconvert: In / Out, then viser&#x27;s own inline scene.' loading='lazy'></div><figcaption>The executed notebook rendered by nbconvert: In / Out, then viser&#x27;s own inline scene.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p2-embed-a.jpg' alt='The scene as viser&#x27;s stock show() leaves it: default camera, no framing.' loading='lazy'></div><figcaption>The scene as viser&#x27;s stock show() leaves it: default camera, no framing.</figcaption></figure></div>
+  <p class="small">Open the built page: <a href="media/docs-proposals-2026-12-06/p2/01_outer_api.html">p2/01_outer_api.html</a>
+   · source <code>docs/docs_proposals/p2_notebooks/01_outer_api.py</code></p>
+  <details><summary>The page's source, as it ran</summary><pre class="src"># ---
+# jupyter:
+#   jupytext:
+#     formats: py:percent,ipynb
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # 01 · The whole library in three calls
+#
+# **analyze → save → load → display.** Everything else in these docs is what happens inside one of these calls, or
+# what you do with its result. The arm is a UR5e (closed-form IK, 8 branches); its workspace is computed once,
+# written to plain files, read back with the arm rebuilt, and shown in the viewer.
+
+# %%
+import robot_reach as rr
+from robot_reach.robots import ur5e
+
+result = rr.analyze(ur5e(), steps_across=12, joint_cells=61)  # the gallery&#x27;s coarse grid: seconds, not minutes
+result.summary()[&quot;reach&quot;]
+
+# %% [markdown]
+# `save` writes `result.json` + three `.npz` files: no pickle, readable without this library.
+
+# %%
+folder = result.save(&quot;out/docs_ur5e&quot;)
+sorted(p.name for p in folder.iterdir())
+
+# %% [markdown]
+# `load` rebuilds the arm from the factory recorded in `result.json`, so the loaded result can still solve IK.
+
+# %%
+again = rr.load(folder)
+again.arm.name, again.reach.code.shape
+
+# %% [markdown]
+# `again.display()` opens the live viewer and blocks. In a notebook, show the same viewer&#x27;s 3-D scene inline instead:
+# viser&#x27;s own `get_scene_serializer().show()` (stock since viser 1.0) — orbit and zoom it; the panels and anything
+# that runs Python (click a voxel → solve) need the live viewer.
+
+# %%
+from robot_reach.viewer import ReachViewer
+
+viewer = ReachViewer(again, port=0)
+viewer.server.get_scene_serializer().show(height=460)
+viewer.stop()
+</pre></details>
+  <label class="cm">Comments on Executed notebooks<textarea data-key="p2" rows="3" placeholder="what to keep, what to change"></textarea></label>
+</section>
+<section class="card" id="p3">
+  <header class="card-h">
+    <div><span class="num">3</span><h2>The family&#x27;s static site</h2><div class="tool">site/build_site.py + robot_trajectories&#x27; Session + robotmsgs.com&#x27;s shared viser client</div></div>
+    <label class="pick"><input type="radio" name="pick" value="p3"> pick this</label>
+  </header>
+  <p class="thesis">Extend the builder the robot-sdk sites already use: each use case is `use_cases/NN_*.py` with `# %% label | caption` cells; the build runs it statement by statement (one statement, then its own output — the rhythm you rated on robot_metrics) and writes the page in the landing page&#x27;s look. One shared viser client serves every page&#x27;s scene (`viewer.html?scene=…`, robotmsgs.com&#x27;s pattern).</p>
+  <div class="facts">
+    <div><b>Ladder</b><span>by QUESTION, not by arm — and the first three rungs are your new ask (named points / poses / regions)</span></div>
+    <div><b>Viewer on the page</b><span>live scene through ONE shared 0.8 MB client + a ~200 kB scene per page; needs http (GitHub Pages is), not file://</span></div>
+    <div><b>Docs can't rot</b><span>pytest runs every use case through the same Session the page is built from</span></div>
+    <div><b>Sample, measured</b><span><span class='ok'>1 passed in 0.30s</span> · <span class='muted'>no mutant run</span> · <span class='muted'>build 2.4 s</span></span></div>
+    <div><b>Effort</b><span>~2 days (builder generalised from site/build_site.py, 10 use cases, the named-regions API itself is separate work).</span></div>
+    <div><b>Weighted score</b><span><b>3.90</b> / 5</span></div>
+  </div>
+  <div class="cols">
+    <div><h3>The pages</h3><ol class="ladder"><li class='built'>Can my arm reach these points and poses? <span class=badge>built</span></li><li class=''>Can it reach everywhere in this region? (coarse, then fine)</li><li class=''>How big is its workspace, and how good?</li><li class=''>Which IK branch should I use?</li><li class=''>Why can&#x27;t it reach there?</li><li class=''>Give me poses to train / test on</li><li class=''>Where do I bolt it down?</li><li class=''>Where should it wait?</li><li class=''>It&#x27;s my own arm: two functions</li><li class=''>It&#x27;s a URDF (with a gripper)</li></ol></div>
+    <div><h3>Pros</h3><ul><li>Same machinery and look as robot_trajectories, robotmsgs.com and robot_reach&#x27;s own landing page; publishes with the existing gh-pages script.</li><li>One client for the whole site: the lightest pages of the five.</li><li>The question ladder lands your named points / poses / regions ask as rungs 1–2.</li><li>Statement-then-output is the format you already approved.</li></ul><h3>Cons</h3><ul class="cons"><li>Hand-rolled: ~200 lines of builder to own, against your off-the-shelf-first rule (mitigated: it&#x27;s the family&#x27;s existing builder, not a new one).</li><li>The shared player needs http — opening the built file directly shows no scene (the self-contained player is the fallback).</li><li>Rung 1 starts at a UR5e, not a pendulum: &#x27;trivial&#x27; means the simplest question, not the simplest arm.</li><li>Every statement gets its own box: long cells read busy.</li></ul></div>
+  </div>
+  <h3>The sample page, built and captured</h3>
+  <div class='live' data-src='media/docs-proposals-2026-12-06/p3/site/scenes/01.viser.html'><button type='button' class='btn'>▶ Load this page's live scene here</button><span class='muted small'>the self-contained player (~1 MB), from disk; drag to orbit</span></div>
+  <div class="shots"><figure class='shot tall'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p3-page.jpg' alt='The built page in the landing page&#x27;s tokens; the question ladder on the left.' loading='lazy'></div><figcaption>The built page in the landing page&#x27;s tokens; the question ladder on the left.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p3-embed-a.jpg' alt='Its viewer: the real map plus this page&#x27;s named points (red = unreachable)…' loading='lazy'></div><figcaption>Its viewer: the real map plus this page&#x27;s named points (red = unreachable)…</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p3-embed-b.jpg' alt='…then the arm at bin A, walking its answers.' loading='lazy'></div><figcaption>…then the arm at bin A, walking its answers.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p3-narrow.jpg' alt='Phone width: the ladder folds above the page.' loading='lazy'></div><figcaption>Phone width: the ladder folds above the page.</figcaption></figure></div>
+  <p class="small">Open the built page: <a href="media/docs-proposals-2026-12-06/p3/site/use-cases/01-can-it-reach.html">p3/site/use-cases/01-can-it-reach.html</a> (serve it: the shared client needs http — see the fence at the end)
+   · source <code>docs/docs_proposals/p3_family/use_cases/01_can_it_reach_these.py</code></p>
+  <details><summary>The page's source, as it ran</summary><pre class="src">&quot;&quot;&quot;Can my arm reach these points and poses?
+
+The first question anyone has, answered from a map computed once: a few named points (can the hand get there at
+all, and how well?), a named pose (this exact orientation?), and the exact IK when the grid is not enough.
+&quot;&quot;&quot;
+
+# %% Load a saved workspace | Computed once by rr.analyze(ur5e()) and saved; every question below reads this map.
+import numpy as np
+
+import robot_reach as rr
+
+result = rr.load(&quot;out/ur5e&quot;)
+ws = result.workspace()
+{name: len(region) for name, region in ws.regions.items()}
+
+# %% Named points | One answer per point and per workspace level: reachable ⊃ top down ⊃ hemisphere ⊃ dexterous.
+points = {&quot;bin A&quot;: (0.45, -0.25, 0.05), &quot;bin B&quot;: (0.45, 0.25, 0.05), &quot;shelf&quot;: (0.10, 0.55, 0.70), &quot;too far&quot;: (1.10, 0.0, 0.20)}
+
+for name, xyz in points.items():
+    levels = [level for level in (&quot;reachable&quot;, &quot;top_down&quot;, &quot;hemisphere&quot;, &quot;dexterous&quot;) if ws.regions[level].contains(xyz)[0]]
+    print(f&quot;{name:8s} {levels[-1] if levels else &#x27;unreachable&#x27;}&quot;)
+
+# %% A named pose | Straight down over bin A: the closest pose the map holds, its error and which IK configuration.
+pick = np.eye(4)
+pick[:3, :3] = np.diag([1.0, -1.0, -1.0])
+pick[:3, 3] = points[&quot;bin A&quot;]
+
+near = ws.reachable.nearest_ok_pose(pick)
+print(f&quot;{near.distance_m * 1000:.0f} mm and {near.angle_deg:.0f}° from the target · {near.configuration}&quot;)
+
+# %% Exactly, off the grid | arm.inverse gives every branch; arm.check re-judges each one (limits, FK round trip, singular).
+q, code = result.arm.inverse(pick[None])
+checked = result.arm.check(q[0][np.isfinite(q[0]).all(axis=1)])
+
+[rr.Code(int(c)).name for c in checked]
+</pre></details>
+  <label class="cm">Comments on The family&#x27;s static site<textarea data-key="p3" rows="3" placeholder="what to keep, what to change"></textarea></label>
+</section>
+<section class="card" id="p4">
+  <header class="card-h">
+    <div><span class="num">4</span><h2>Recorded viewer tour</h2><div class="tool">mkdocs-material + pymdownx.snippets + headless-Chrome recordings</div></div>
+    <label class="pick"><input type="radio" name="pick" value="p4"> pick this</label>
+  </header>
+  <p class="thesis">Teach the viewer itself. Each page is one thing you DO in the viewer — click a voxel, flip a configuration, cut the map — shown as a recording of the real live GUI (panels and all), with numbered steps; the Python twin of the same action is pulled in from a runnable snippet whose output is a committed snapshot.</p>
+  <div class="facts">
+    <div><b>Ladder</b><span>by viewer feature, from opening it to the specialist viewers</span></div>
+    <div><b>Viewer on the page</b><span>video + stills of the LIVE viewer (the only proposal that shows the panels and real clicks)</span></div>
+    <div><b>Docs can't rot</b><span>every snippet re-runs and must print its committed .out (snapshot test)</span></div>
+    <div><b>Sample, measured</b><span><span class='ok'>1 passed in 1.43s</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 0.6 s</span></span></div>
+    <div><b>Effort</b><span>~2.5 days (11 recordings, crops, captions); re-record on every GUI change.</span></div>
+    <div><b>Weighted score</b><span><b>3.10</b> / 5</span></div>
+  </div>
+  <div class="cols">
+    <div><h3>The pages</h3><ol class="ladder"><li class=''>Open the gallery</li><li class=''>Colour by, and the legend</li><li class='built'>Click a voxel, walk its answers <span class=badge>built</span></li><li class=''>Cut, blob, FK cloud</li><li class=''>Jog</li><li class=''>Ask here: a box, Compute box, Drop POI</li><li class=''>Joint-space panel</li><li class=''>Robot model: URDF meshes</li><li class=''>Placement viewer</li><li class=''>Ready-pose viewer</li><li class=''>Rest explorer</li></ol></div>
+    <div><h3>Pros</h3><ul><li>Shows what no static scene can: the panels, the counts, the clicks, the Python round trip.</li><li>The snippet&#x27;s output agrees with the GUI (156 → 78 here) and a snapshot test pins it.</li><li>Plain Markdown pages: easy to edit.</li></ul><h3>Cons</h3><ul class="cons"><li>Recordings need headless Chrome and the live viewer: not rebuildable in CI, so they rot silently when the GUI changes (only the snippet output is tested).</li><li>Not interactive: a video, not a scene.</li><li>GUI text is unreadable at the content column&#x27;s width (needs zoomed crops or a lightbox).</li><li>Heaviest media (~0.7 MB per page) and the slowest pages to author.</li></ul></div>
+  </div>
+  <h3>The sample page, built and captured</h3>
+  <video src='media/docs-proposals-2026-12-06/p4/site/media/tour.mp4' controls muted loop playsinline preload='metadata' poster='media/docs-proposals-2026-12-06/report/p4-still-next.jpg' class='vid'></video>
+  <div class="shots"><figure class='shot tall'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p4-page.jpg' alt='The built page: command, the recording, numbered steps with stills, the Python twin and its snapshot.' loading='lazy'></div><figcaption>The built page: command, the recording, numbered steps with stills, the Python twin and its snapshot.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p4-still-next.jpg' alt='A still from the recording at full size: 4 / 156 answers, named configuration.' loading='lazy'></div><figcaption>A still from the recording at full size: 4 / 156 answers, named configuration.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p4-still-config.jpg' alt='After &#x27;elbow: down&#x27; off: 78 — the same number the snippet prints.' loading='lazy'></div><figcaption>After &#x27;elbow: down&#x27; off: 78 — the same number the snippet prints.</figcaption></figure></div>
+  <p class="small">Open the built page: <a href="media/docs-proposals-2026-12-06/p4/site/03-click-a-voxel.html">p4/site/03-click-a-voxel.html</a>
+   · source <code>docs/docs_proposals/p4_tour/docs/03-click-a-voxel.md</code></p>
+  <details><summary>The page's source, as it ran</summary><pre class="src"># 03 · Click a voxel, walk its answers
+
+**What you&#x27;ll do:** open a saved UR5e map, click one voxel, step through every way the arm reaches it, then keep
+only the elbow-up answers. **Before:** 02 (open the viewer, colour by). **Next:** 04 (cut the map open).
+
+```bash
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach view out/ur5e
+```
+
+&lt;video src=&quot;media/tour.mp4&quot; poster=&quot;media/02-clicked.jpg&quot; controls muted loop autoplay playsinline style=&quot;width:100%;border-radius:8px&quot;&gt;&lt;/video&gt;
+
+1. **Click a voxel.** The arm jumps there; *Selected point* says how many working IK solutions it has, over how
+   many of the 132 orientations. ![clicked](media/02-clicked.jpg)
+2. **Next ▶** walks them, one (orientation, IK solution) at a time, naming its configuration.
+   ![next](media/03-next.jpg)
+3. **IK configurations → elbow: down off.** Every count halves: the map, the stepper, the histograms.
+   ![config](media/04-config.jpg)
+
+## The same, in Python
+
+The scripted twin of the click (`ReachViewer.select_nearest`) and of the toggle (`ReachMap.filtered`):
+
+```python
+--8&lt;-- &quot;03_click_a_voxel.py&quot;
+```
+
+Output (a snapshot re-checked on every CI run by `test_snapshots.py`):
+
+```text
+--8&lt;-- &quot;03_click_a_voxel.out&quot;
+```
+</pre></details>
+  <label class="cm">Comments on Recorded viewer tour<textarea data-key="p4" rows="3" placeholder="what to keep, what to change"></textarea></label>
+</section>
+<section class="card" id="p5">
+  <header class="card-h">
+    <div><span class="num">5</span><h2>Tested pages</h2><div class="tool">mkdocs-material + Sybil (doctest in Markdown) + scene replays</div></div>
+    <label class="pick"><input type="radio" name="pick" value="p5"> pick this</label>
+  </header>
+  <p class="thesis">Pages are plain Markdown whose ```python blocks are doctests: the output printed on the page IS the assertion (Sybil, a stock pytest plugin, runs them). The page&#x27;s last doctest records the viewer scene as an animated replay, so one `pytest` run both checks the page and makes its media.</p>
+  <div class="facts">
+    <div><b>Ladder</b><span>by YOUR arm, growing: each page adds exactly one thing to an arm you are building</span></div>
+    <div><b>Viewer on the page</b><span>live animated replay (self-contained player per page, ~1.0 MB), camera baked in</span></div>
+    <div><b>Docs can't rot</b><span>`pytest` (Sybil) runs every block and compares its printed output; a changed number is red</span></div>
+    <div><b>Sample, measured</b><span><span class='ok'>16 passed in 1.48s</span> · mutant <span class=ok>went red</span> · <span class='muted'>build 0.5 s</span></span></div>
+    <div><b>Effort</b><span>~1.5 days; converting prose+code to doctests is mechanical.</span></div>
+    <div><b>Weighted score</b><span><b>4.30</b> / 5</span></div>
+  </div>
+  <div class="cols">
+    <div><h3>The pages</h3><ol class="ladder"><li class=''>A pendulum in two functions</li><li class=''>A second joint: IK branches</li><li class='built'>Close the chain: an FK that fails <span class=badge>built</span></li><li class=''>Codes you return: collision, torque</li><li class=''>Into 3-D: orientations</li><li class=''>Swap in a URDF</li><li class=''>Bolt on a gripper: the TCP</li><li class=''>Name the places you care about (points, poses, regions)</li><li class=''>Hand it downstream: sample poses</li><li class=''>Place it</li><li class=''>Rest it</li></ol></div>
+    <div><h3>Pros</h3><ul><li>Strongest anti-rot: the numbers on the page are checked, not just &#x27;it ran&#x27; (mutant 3 → 4 went red).</li><li>Markdown diffs cleanly; no notebook JSON, no builder to own.</li><li>The test run produces the media: no separate recording step.</li></ul><h3>Cons</h3><ul class="cons"><li>`&gt;&gt;&gt;` style is clunky for long code; multi-line blocks need `...` continuation.</li><li>Unstable reprs need ELLIPSIS (the scene&#x27;s kB size here).</li><li>No automatic figure capture: matplotlib figures need an explicit savefig in a block.</li><li>A &#x27;build your own arm&#x27; journey assumes the reader writes an arm; most users bring a URDF.</li></ul></div>
+  </div>
+  <h3>The sample page, built and captured</h3>
+  <div class='live' data-src='media/docs-proposals-2026-12-06/p5/site/scenes/03_five_bar.viser.html'><button type='button' class='btn'>▶ Load this page's live scene here</button><span class='muted small'>the self-contained player (~1 MB), from disk; drag to orbit</span></div>
+  <div class="shots"><figure class='shot tall'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p5-page.jpg' alt='The built page: doctest blocks with their real output, then the live replay.' loading='lazy'></div><figcaption>The built page: doctest blocks with their real output, then the live replay.</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p5-embed-a.jpg' alt='Its replay: the five-bar&#x27;s map coloured by number of answers…' loading='lazy'></div><figcaption>Its replay: the five-bar&#x27;s map coloured by number of answers…</figcaption></figure><figure class='shot'><div class='frame'><img src='media/docs-proposals-2026-12-06/report/p5-embed-b.jpg' alt='…then a point clicked and its assembly branches walked.' loading='lazy'></div><figcaption>…then a point clicked and its assembly branches walked.</figcaption></figure></div>
+  <p class="small">Open the built page: <a href="media/docs-proposals-2026-12-06/p5/site/03-close-the-chain.html">p5/site/03-close-the-chain.html</a>
+   · source <code>docs/docs_proposals/p5_tested_md/docs/03-close-the-chain.md</code></p>
+  <details><summary>The page's source, as it ran</summary><pre class="src"># 03 · Close the chain: a five-bar
+
+**Your arm so far** (pages 01–02): FK and IK as two batched functions, every IK branch returned with a code.
+**This page adds one thing:** an FK that can *fail*. A five-bar&#x27;s two motors drive two links each, and the tool is
+where the outer links meet — for some motor angles they can&#x27;t. robot_reach asks your FK for a code per posture,
+and every view shows it.
+
+```python
+&gt;&gt;&gt; import numpy as np
+&gt;&gt;&gt; import robot_reach as rr
+&gt;&gt;&gt; from robot_reach.robots import five_bar
+&gt;&gt;&gt; arm = five_bar()            # motors 0.12 m apart, links 0.20 + 0.24 m
+&gt;&gt;&gt; arm.joint_names, arm.task
+((&#x27;motor_left&#x27;, &#x27;motor_right&#x27;), &#x27;position&#x27;)
+```
+
+## FK that says &quot;can&#x27;t&quot;
+
+```python
+&gt;&gt;&gt; q = np.deg2rad([[120, 60], [170, 10]])
+&gt;&gt;&gt; T, code = arm.forward_codes(q)
+&gt;&gt;&gt; [rr.Code(int(c)).name for c in code]
+[&#x27;OK&#x27;, &#x27;FK_FAIL&#x27;]
+&gt;&gt;&gt; T[0, :3, 3].round(3)          # the first closes: the tool 0.352 m above the motors
+array([0.   , 0.   , 0.352])
+```
+
+## Four ways to one point
+
+IK returns all four assembly branches (each motor&#x27;s elbow in or out). Over the analysed map, at most three of them
+work at once:
+
+```python
+&gt;&gt;&gt; result = rr.analyze(arm)
+&gt;&gt;&gt; result.summary()[&quot;reach&quot;][&quot;max_solutions_at_one_pose&quot;]
+3
+&gt;&gt;&gt; m = result.reach
+&gt;&gt;&gt; p = int(np.argmin(np.linalg.norm(m.positions - (0.0, 0.0, 0.203), axis=1)))
+&gt;&gt;&gt; [rr.Code(int(c)).name for c in m.code[p, 0]]
+[&#x27;OK&#x27;, &#x27;OK&#x27;, &#x27;NO_SOLUTION&#x27;, &#x27;OK&#x27;]
+```
+
+## See it
+
+The viewer&#x27;s scene, recorded while this page&#x27;s tests ran: the map coloured by how many answers each point has,
+then the point above clicked and its answers walked (the timeline loops; drag to orbit).
+
+```python
+&gt;&gt;&gt; from scene_capture import scene
+&gt;&gt;&gt; scene(result, &quot;docs/scenes&quot;, &quot;03_five_bar&quot;, rel=&quot;scenes/&quot;, select=(0.0, 0.0, 0.203), walk=3, color_by=&quot;IK solutions&quot;, distance=1.3)
+ViserScene(&#x27;scenes/03_five_bar.viser.html&#x27;, ... kB scene)
+```
+
+&lt;iframe class=&quot;viser-embed&quot; src=&quot;scenes/03_five_bar.viser.html&quot; style=&quot;width:100%;height:480px;border:1px solid #d0d7de;border-radius:8px&quot; title=&quot;viewer&quot;&gt;&lt;/iframe&gt;
+</pre></details>
+  <label class="cm">Comments on Tested pages<textarea data-key="p5" rows="3" placeholder="what to keep, what to change"></textarea></label>
+</section>
+
+<h2 style="margin-top:34px">Decision packet</h2>
+<div class="packet">
+<p><b>Done and proved:</b> five sample pages built with their real tool chains (paths above); each page's docs test run
+(results on each card); for P1, P4 and P5 a mutant of the page was run and the test went red; viser static embedding
+proved from file:// and from http, with orbit, replay and camera framing.</p>
+<p><b>Decided for you:</b> the samples' rungs (RR for P1, outer API for P2, named points for P3, click-a-voxel for P4,
+five-bar for P5) so the five together also show the ladder; the docs build on Python 3.13 for mkdocs-gallery (undo:
+switch the sample to sphinx-gallery); the scene camera framed at 1× the workspace extent instead of the house rig's
+home (undo: <code>distance=</code> in <code>record()</code>).</p>
+<p><b>Left / next:</b> once you pick, the real docs: the helper becomes <code>ReachResult.embed()</code> (record + player,
+~60 lines from scene_capture.py), the ladder's pages are written, and the docs job joins CI. The named points / poses /
+regions API (your other ask today) is separate work; P3's ladder and P1's rung 9 assume it lands.</p>
+<p><b>Needs you:</b> the pick — the radio on each card — and anything you want different in its ladder.</p>
+<p><b>Did not do:</b> touch site/, .github/, robot-sdk.toml or README (another agent is deploying them); use bam_fb_v2 in
+any sample (public pages).</p>
+<label class="cm">Overall comments<textarea data-key="overall" rows="3"></textarea></label>
+</div>
+<h3>Serve proposal 3's sample (its shared client needs http)</h3>
+<div class="fence">python3 -m http.server 8765 --bind 127.0.0.1 --directory /home/bam/bam_ws/src/core/robot_reach/reports/media/docs-proposals-2026-12-06/p3/site</div>
+<p class="small muted">then open http://127.0.0.1:8765/use-cases/01-can-it-reach.html</p>
+</main>
+<div class="sticky"><button id="copy" class="btn">Copy my pick + comments</button><span id="copied" class="muted small">saved in this browser as you type</span></div>
+<script>
+(function(){
+  const K='docs-proposals-2026-12-06';
+  const get=()=>{try{return JSON.parse(localStorage.getItem(K)||'{}')}catch(e){return {}}};
+  const put=(s)=>{try{localStorage.setItem(K,JSON.stringify(s))}catch(e){}};
+  const s=get();
+  document.querySelectorAll('input[name=pick]').forEach(r=>{ if(s.pick===r.value) r.checked=true;
+    r.addEventListener('change',()=>{const t=get();t.pick=r.value;put(t)})});
+  document.querySelectorAll('textarea[data-key]').forEach(t=>{ t.value=(s.c||{})[t.dataset.key]||'';
+    t.addEventListener('input',()=>{const u=get();u.c=u.c||{};u.c[t.dataset.key]=t.value;put(u)})});
+  document.querySelectorAll('.live').forEach(box=>{ const b=box.querySelector('button'); if(!b) return;
+    b.addEventListener('click',()=>{ const f=document.createElement('iframe'); f.src=box.dataset.src; f.title='live scene';
+      box.replaceChildren(f) })});
+  document.getElementById('copy').addEventListener('click',()=>{
+    const pick=document.querySelector('input[name=pick]:checked');
+    let out='Docs proposals (robot_reach, 2026-12-06)\nPick: '+(pick?pick.closest('.card').querySelector('h2').textContent:'(none)')+'\n';
+    document.querySelectorAll('textarea[data-key]').forEach(t=>{ if(t.value.trim()){
+      const c=t.closest('.card'); out+='\n'+(c?c.querySelector('h2').textContent:'Overall')+': '+t.value.trim()+'\n'}});
+    navigator.clipboard.writeText(out).then(()=>{document.getElementById('copied').textContent='copied — paste it into the chat'},
+      ()=>{document.getElementById('copied').textContent=out});
+  });
+})();
+</script></body></html>

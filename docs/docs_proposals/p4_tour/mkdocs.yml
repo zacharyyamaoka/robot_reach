@@ -1,0 +1,18 @@
+# Proposal 4 sample: mkdocs-material, pages are Markdown; code is pulled in from runnable snippets (pymdownx.snippets),
+# their output from the committed .out snapshot that test_snapshots.py re-checks; the viewer is a recording of the
+# live GUI. Built by docs/build_docs_proposals_report.py --samples.
+site_name: robot_reach (proposal 4 · viewer tour)
+use_directory_urls: false
+theme:
+  name: material
+  palette: {primary: teal}
+  features: [content.code.copy, navigation.sections]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets: {base_path: [snippets], check_paths: true}
+nav:
+  - "03 · Click a voxel, walk its answers": 03-click-a-voxel.md

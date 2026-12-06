@@ -1,0 +1,4 @@
+# build output of the proposal samples (the real media lives in reports/media/, gitignored)
+p1_gallery/docs/generated/
+p4_tour/docs/media/
+p5_tested_md/docs/scenes/

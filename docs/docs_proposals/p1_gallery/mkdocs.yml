@@ -1,0 +1,21 @@
+# Proposal 1 sample: mkdocs-material + mkdocs-gallery (sphinx-gallery's model: one runnable script = one page).
+# Built by docs/build_docs_proposals_report.py --samples; nothing here is the real docs yet.
+site_name: robot_reach (proposal 1 · example gallery)
+use_directory_urls: true  # mkdocs-gallery writes image links for directory URLs
+theme:
+  name: material
+  palette: {primary: indigo}
+  features: [navigation.sections, content.code.copy]
+markdown_extensions: [admonition, pymdownx.highlight, pymdownx.superfences, attr_list, md_in_html]
+plugins:
+  - gallery:
+      examples_dirs: examples
+      gallery_dirs: docs/generated/gallery
+      # WHY no custom scraper: the last expression's _repr_html_ (a ViserScene) is captured by the stock
+      # capture_repr, the matplotlib figures by the stock scraper.
+      image_scrapers: [matplotlib]
+      within_subsection_order: FileNameSortKey
+  - search
+nav:
+  - Home: index.md
+  - Examples: generated/gallery

@@ -1,0 +1,11 @@
+# Proposal 5 sample: mkdocs-material over plain Markdown whose ```python blocks are doctests run by Sybil (conftest.py).
+# The viewer scene is written by the page's own last doctest. Built by docs/build_docs_proposals_report.py --samples.
+site_name: robot_reach (proposal 5 · tested pages)
+use_directory_urls: false
+theme:
+  name: material
+  palette: {primary: deep purple}
+  features: [content.code.copy]
+markdown_extensions: [admonition, attr_list, md_in_html, pymdownx.highlight, pymdownx.superfences]
+nav:
+  - "03 · Close the chain": 03-close-the-chain.md
