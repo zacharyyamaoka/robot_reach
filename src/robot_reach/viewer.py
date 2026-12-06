@@ -322,6 +322,7 @@ class ReachViewer:
     """One viewer for one or many results (an "Arm" dropdown switches between them)."""
 
     ROOTS = ("/env", "/fk_cloud", "/arm", "/selection", "/workspace", "/ask")
+    _jog_quiet = False  # True while _show_solution moves the Jog sliders to the shown solution (their callbacks then do nothing)
 
     def __init__(self, results, *, host: str = "127.0.0.1", port: int = 0, title: str | None = None):
         if not isinstance(results, dict):
@@ -598,7 +599,7 @@ class ReachViewer:
             ]
             self.g_jog_md = g.add_markdown("")
             for h in self.g_jog:
-                h.on_update(lambda _e: self._jog_changed())
+                h.on_update(lambda _e: None if self._jog_quiet else self._jog_changed())
 
         if self.arm is not None and self.arm.ik is not None and self.reach is not None:
             self._build_tools()
@@ -1289,7 +1290,6 @@ class ReachViewer:
             return
         k = min(int(self.g_sol.value), len(self.sel_solutions)) - 1
         o, b, q = self.sel_solutions[k]
-        self._draw_arm(q)
         self.target_dot.position = tuple(pos)
         self.target_dot.visible = True
         if reach.task != "position":
@@ -1303,8 +1303,16 @@ class ReachViewer:
         cfg = self.sel_configs[k] if k < len(getattr(self, "sel_configs", [])) else None
         name = f"IK configuration: {reach.configurations.name(cfg)}" if cfg is not None and reach.configurations is not None else f"IK solution slot {b + 1}"
         self.g_sol_md.content = f"**{k + 1} / {len(self.sel_solutions)}** · {orient}\n\n{name}\n\n{_deg_labelled(q)}"
-        for h, v in zip(self.g_jog, np.rad2deg(q)):
-            h.value = float(np.clip(v, h.min, h.max))
+        # WHY quiet, then one draw at q (2026-12-06, Zach: Next ▶ took ~5 s on bam_fb_v2, ~1 s on the UR5e): each slider assignment
+        # fired _jog_changed, so one step posed the arm 7 times (6 of them half-updated postures at the slider's 0.5 deg rounding)
+        # and the browser re-rendered every mesh for each; now the sliders follow silently and the arm is drawn once, exactly at q.
+        self._jog_quiet = True
+        try:
+            for h, v in zip(self.g_jog, np.rad2deg(q)):
+                h.value = float(np.clip(v, h.min, h.max))
+        finally:
+            self._jog_quiet = False
+        self._jog_changed(q)
 
     def select_nearest(self, xyz, solution: int = 1):
         """Select the shown voxel nearest to xyz (the scripted twin of a click)."""
@@ -1319,10 +1327,11 @@ class ReachViewer:
         return p
 
     # ================================================================== jog
-    def _jog_changed(self):
+    def _jog_changed(self, q=None):
+        """Pose the arm at q (default: the Jog sliders), coloured by its code, and say what it is."""
         if self.arm is None:
             return
-        q = np.deg2rad([h.value for h in self.g_jog])
+        q = np.deg2rad([h.value for h in self.g_jog]) if q is None else np.asarray(q, float)
         cfg = self.result.config
         code = int(self.arm.check(q[None], floor_z=cfg.get("floor_z"), singular_tol=max(cfg.get("singular_tol", 0.0), 0.02), w_ref=cfg.get("w_ref"))[0])
         self._draw_arm(q, color=(40, 44, 52) if code == Code.OK else CODE_COLORS[Code(code)], code=code)

@@ -53,6 +53,16 @@ VIEW_CMD = {
 }
 
 
+# Next ▶ latency, measured 2026-12-06 (click -> the "k / N" counter answers; median of 3-4 steps at one point each, headless Chrome 1440x900;
+# bam_fb_v2_fine at (-0.284, +0.184, -0.654) m, ur5e_2f85_urdf at (+0.118, -0.828, -0.426) m). Hard-coded: a one-off measurement, not
+# recomputed by build().
+LATENCY_NOTE = """<p class=small><b>Next ▶ latency.</b> The recording runs headless Chrome on <b>software WebGL</b> (SwiftShader), which is
+where bam_fb_v2's ~5 s per Next ▶ came from (2026-12-06): each frame of its 832k-triangle full-CAD drawing took 1.3-1.6 s to render, and each
+Next posed the arm 7 times (the Jog sliders each redrew it). Now the arm draws cad2robot's <b>light</b> tier of the same CAD (29 meshes, 268k
+triangles; every light vertex on the full drawing) and is posed once per Next: <b>bam_fb_v2 3.4-5.5 s → 0.65-0.93 s</b> (UR5e + 2F-85:
+0.33-0.40 s), one 2 kB websocket message instead of 6-13. On a GPU (RTX 4080, the same headless Chrome) Next ▶ answers in 0.08-0.10 s and
+holds 60 fps for both arms, before and after.</p>"""
+
 # =========================================================================== record (the real viewer)
 def record() -> int:
     from playwright.sync_api import sync_playwright
@@ -130,7 +140,7 @@ def record() -> int:
                 return time.time() - t0
 
             def clip(start, end, what, lead=1.6):
-                # WHY cap the lead: a slow answer (software WebGL, 57 CAD meshes) would otherwise fill the hero with waiting
+                # WHY cap the lead: a slow answer (software WebGL) would otherwise fill the hero with waiting
                 clips.append((max(start - 0.4, end - lead - 0.7), end, what))
 
             def click_voxel(offsets):
@@ -491,7 +501,7 @@ built by <code>docs/build_compare_report.py</code></p>
 <h2>Hero: the real viewer, click a voxel, step its IK solutions</h2>
 {f'''<video src="{REL}/hero.mp4" autoplay muted loop playsinline controls poster="{REL}/ur5e-2f85-04-clicked.png"></video>''' if hero_ok else '<div class=missing>hero not recorded</div>'}
 <figcaption>Recorded headless from <code>python -m robot_reach view out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine</code> with real mouse clicks; each action shown at 1.25× speed, only the waiting between actions cut:
-UR5e + 2F-85 — click a voxel, the arm poses there, Next ▶ steps its IK solutions; then the Arm drop-down switches to bam_fb_v2 (its CAD meshes) and the same.
+UR5e + 2F-85 — click a voxel, the arm poses there, Next ▶ steps its IK solutions; then the Arm drop-down switches to bam_fb_v2 (its CAD meshes, light tier) and the same.
 <a href="{REL}/hero.gif">GIF fallback</a> · <a href="{REL}/session.webm">the whole uncut session</a></figcaption>
 
 <h2>The two workspaces in the viewer</h2>
@@ -533,6 +543,9 @@ outside the planner's joint table or a linkage that cannot close. The UR5e's (sh
 <p class=small>Click a voxel, then Next ▶ / ◀ Prev steps its IK solutions; Colour by, the legend rows and Cut change what you see.</p>
 
 <h2>How the media were made</h2>
+{LATENCY_NOTE}
+<div class=pair><div>{img('closeup-old.png', 'Before: the full CAD drawing (57 meshes, 832k triangles), bam_fb_v2_fine solution 3 at (-0.284, +0.184, -0.654) m, GPU.')}</div>
+<div>{img('closeup-new.png', 'After: the light tier (29 meshes, 268k triangles), same solution and camera.')}</div></div>
 <pre>{esc(log)}</pre>
 </body></html>"""
     PAGE.write_text(page)

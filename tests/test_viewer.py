@@ -44,6 +44,31 @@ def test_click_selects_and_steps_through_solutions(results):
         v.stop()
 
 
+def test_next_draws_the_arm_once_at_the_solution(results):
+    """Next poses the arm ONCE, exactly at the solution; the Jog sliders follow it without redrawing (2026-12-06: each slider
+    assignment re-posed the arm, 7 draws per Next, ~5 s a step on bam_fb_v2's CAD meshes in headless Chrome)."""
+    from robot_reach.viewer import ReachViewer
+
+    v = ReachViewer(results)
+    try:
+        v.mount("ur5e")
+        p = int(max(range(len(v.visible_index)), key=lambda i: len(v.reach.solutions(int(v.visible_index[i])))))
+        v._on_voxel_click(types.SimpleNamespace(instance_index=p))
+        assert len(v.sel_solutions) >= 2
+        drawn = []
+        real = v._draw_arm
+        v._draw_arm = lambda q, *a, **k: (drawn.append(None if q is None else np.array(q, float)), real(q, *a, **k))[1]
+        v._step_solution(+1)
+        q = v.sel_solutions[v.g_sol.value - 1][2]
+        assert len(drawn) == 1 and np.array_equal(drawn[0], q) and np.array_equal(v.arm_q, q)
+        assert np.allclose([h.value for h in v.g_jog], np.clip(np.rad2deg(q), [h.min for h in v.g_jog], [h.max for h in v.g_jog]))
+        drawn.clear()
+        v.g_jog[0].value = v.g_jog[0].value + 1.0  # a Jog by hand still redraws
+        assert len(drawn) == 1
+    finally:
+        v.stop()
+
+
 def test_cut_poi_box_and_arm_switching(results):
     from robot_reach.viewer import ReachViewer
 

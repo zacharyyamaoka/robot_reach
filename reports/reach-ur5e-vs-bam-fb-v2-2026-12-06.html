@@ -39,7 +39,7 @@ stops less margins, wrist self-collision rules), so its map is what the planner 
 <h2>Hero: the real viewer, click a voxel, step its IK solutions</h2>
 <video src="media/reach-compare-2026-12-06/hero.mp4" autoplay muted loop playsinline controls poster="media/reach-compare-2026-12-06/ur5e-2f85-04-clicked.png"></video>
 <figcaption>Recorded headless from <code>python -m robot_reach view out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine</code> with real mouse clicks; each action shown at 1.25× speed, only the waiting between actions cut:
-UR5e + 2F-85 — click a voxel, the arm poses there, Next ▶ steps its IK solutions; then the Arm drop-down switches to bam_fb_v2 (its CAD meshes) and the same.
+UR5e + 2F-85 — click a voxel, the arm poses there, Next ▶ steps its IK solutions; then the Arm drop-down switches to bam_fb_v2 (its CAD meshes, light tier) and the same.
 <a href="media/reach-compare-2026-12-06/hero.gif">GIF fallback</a> · <a href="media/reach-compare-2026-12-06/session.webm">the whole uncut session</a></figcaption>
 
 <h2>The two workspaces in the viewer</h2>
@@ -81,20 +81,28 @@ outside the planner's joint table or a linkage that cannot close. The UR5e's (sh
 <p class=small>Click a voxel, then Next ▶ / ◀ Prev steps its IK solutions; Colour by, the legend rows and Cut change what you see.</p>
 
 <h2>How the media were made</h2>
-<pre>viewer pid 1815655: out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine
+<p class=small><b>Next ▶ latency.</b> The recording runs headless Chrome on <b>software WebGL</b> (SwiftShader), which is
+where bam_fb_v2's ~5 s per Next ▶ came from (2026-12-06): each frame of its 832k-triangle full-CAD drawing took 1.3-1.6 s to render, and each
+Next posed the arm 7 times (the Jog sliders each redrew it). Now the arm draws cad2robot's <b>light</b> tier of the same CAD (29 meshes, 268k
+triangles; every light vertex on the full drawing) and is posed once per Next: <b>bam_fb_v2 3.4-5.5 s → 0.65-0.93 s</b> (UR5e + 2F-85:
+0.33-0.40 s), one 2 kB websocket message instead of 6-13. On a GPU (RTX 4080, the same headless Chrome) Next ▶ answers in 0.08-0.10 s and
+holds 60 fps for both arms, before and after.</p>
+<div class=pair><div><figure class=''><a href='media/reach-compare-2026-12-06/closeup-old.png'><img src='media/reach-compare-2026-12-06/closeup-old.png' loading=lazy alt='Before: the full CAD drawing (57 meshes, 832k triangles), bam_fb_v2_fine solution 3 at (-0.284, +0.184, -0.654) m, GPU.'></a><figcaption>Before: the full CAD drawing (57 meshes, 832k triangles), bam_fb_v2_fine solution 3 at (-0.284, +0.184, -0.654) m, GPU.</figcaption></figure></div>
+<div><figure class=''><a href='media/reach-compare-2026-12-06/closeup-new.png'><img src='media/reach-compare-2026-12-06/closeup-new.png' loading=lazy alt='After: the light tier (29 meshes, 268k triangles), same solution and camera.'></a><figcaption>After: the light tier (29 meshes, 268k triangles), same solution and camera.</figcaption></figure></div></div>
+<pre>viewer pid 2093910: out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine
 shot ur5e-01-workspace
 shot ur5e-02-top
 shot ur5e-03-top-topdown-only
-voxel click at (+0,+0) -&gt; solution 1 / 816 (1.6 s)
+voxel click at (+0,+0) -&gt; solution 1 / 816 (1.7 s)
 shot ur5e-04-clicked
-Next ▶ -&gt; 2 / 816 (1.1 s)
-Next ▶ -&gt; 3 / 816 (1.3 s)
+Next ▶ -&gt; 2 / 816 (1.0 s)
+Next ▶ -&gt; 3 / 816 (1.0 s)
 shot ur5e-05-next
 Next ▶ -&gt; 4 / 816 (1.0 s)
 shot ur5e-06-orbit
-voxel click at (+0,+0) -&gt; solution 1 / 231 (1.3 s)
+voxel click at (+0,+0) -&gt; solution 1 / 231 (1.2 s)
 shot ur5e-2f85-04-clicked
-Next ▶ -&gt; 2 / 231 (1.3 s)
+Next ▶ -&gt; 2 / 231 (2.2 s)
 Next ▶ -&gt; 3 / 231 (1.0 s)
 shot ur5e-2f85-05-next
 Next ▶ -&gt; 4 / 231 (1.3 s)
@@ -102,14 +110,14 @@ shot ur5e-2f85-06-orbit
 shot fb-01-workspace
 shot fb-02-top
 shot fb-03-top-topdown-only
-voxel click at (+0,+0) -&gt; solution 1 / 20 (2.6 s)
+voxel click at (+0,+0) -&gt; solution 1 / 20 (1.8 s)
 shot fb-04-clicked
-Next ▶ -&gt; 2 / 20 (5.7 s)
-Next ▶ -&gt; 3 / 20 (5.5 s)
+Next ▶ -&gt; 2 / 20 (1.7 s)
+Next ▶ -&gt; 3 / 20 (1.3 s)
 shot fb-05-next
-Next ▶ -&gt; 4 / 20 (4.2 s)
+Next ▶ -&gt; 4 / 20 (1.9 s)
 shot fb-06-orbit
-hero clips: switch arm 41.6-44.5, click a voxel 44.1-46.3, zoom 47.2-49.5, Next ▶ 49.7-51.4, Next ▶ 51.0-52.5, switch arm 78.9-81.8, click a voxel 91.4-93.7, zoom 103.6-105.9, Next ▶ 117.6-119.9, Next ▶ 123.7-126.0
+hero clips: switch arm 38.8-41.7, click a voxel 41.2-43.5, zoom 44.6-46.9, Next ▶ 47.8-50.1, Next ▶ 49.7-51.2, switch arm 77.2-80.1, click a voxel 88.8-91.1, zoom 94.5-96.8, Next ▶ 97.7-99.8, Next ▶ 99.6-101.3
 browser errors: [&#x27;console: Failed to load resource: net::ERR_FILE_NOT_FOUND&#x27;]
 viewer stopped (rc 0)
 </pre>
