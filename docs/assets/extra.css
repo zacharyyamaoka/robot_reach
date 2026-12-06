@@ -1,0 +1,37 @@
+/* The landing page's tokens (site/build_site.py PT_CSS, pidtuna's "Yellowfin"), mapped onto Material's variables so the
+   docs read as the same site. The --pt-* names are also what site/system_diagram.py's CSS reads. */
+:root, [data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0f4c81;
+  --md-primary-fg-color--light: #1763a6;
+  --md-primary-fg-color--dark: #0a3a63;
+  --md-accent-fg-color: #c98a00;
+  --md-typeset-a-color: #1763a6;
+  --pt-brand: #0f4c81; --pt-accent: #c98a00; --pt-accent-soft: rgba(229,165,0,.16);
+  --pt-bg: #ffffff; --pt-bg-soft: #f2f6fa; --pt-line: #d9e2ec;
+  --pt-text: #0b1b2b; --pt-text-2: #3d5166; --pt-text-3: #6b7d90; --c-fn: #1763a6;
+  --pt-border-w: 1px; --pt-radius: 14px;
+  --pt-font-base: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --pt-font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --pt-font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #0a1f33;
+  --md-primary-fg-color--light: #1763a6;
+  --md-primary-fg-color--dark: #040c15;
+  --md-accent-fg-color: #ffc21a;
+  --md-typeset-a-color: #8cc6ff;
+  --md-default-bg-color: #07131f;
+  --pt-brand: #5fb0ff; --pt-accent: #ffc21a; --pt-accent-soft: rgba(255,194,26,.14);
+  --pt-bg: #07131f; --pt-bg-soft: #0c1d2e; --pt-line: #1b3046;
+  --pt-text: #e6edf5; --pt-text-2: #a9b8c8; --pt-text-3: #7a8b9c; --c-fn: #8cc6ff;
+}
+
+/* the recorded viewer scene: full content width, never wider than the column */
+.md-typeset iframe.reach-scene { max-width: 100%; }
+/* mkdocs-gallery's captured outputs and tables scroll inside themselves, not the page */
+.md-typeset .highlight pre, .md-typeset pre { overflow-x: auto; }
+.md-typeset table:not([class]) { display: block; overflow-x: auto; }
+/* the diagram page */
+.sd-page { margin-top: .5rem; }
+.sd-code { font-size: .72rem; }
+@media (max-width: 600px) { .md-typeset iframe.reach-scene { height: 360px !important; } }

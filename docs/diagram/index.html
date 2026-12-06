@@ -1,0 +1,1126 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Reachability of any robot arm from FK and IK passed in as pure functions; one runnable example per page.">
+      
+      
+      
+        <link rel="canonical" href="https://zacharyyamaoka.github.io/robot_reach/docs/diagram/">
+      
+      
+        <link rel="prev" href="../examples/14_bring_your_own_arm/">
+      
+      
+        <link rel="next" href="../api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>How it fits together - robot_reach docs</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/extra.css">
+    
+      <link rel="stylesheet" href="../sg_gallery.css">
+    
+      <link rel="stylesheet" href="../sg_gallery-binder.css">
+    
+      <link rel="stylesheet" href="../sg_gallery-dataframe.css">
+    
+      <link rel="stylesheet" href="../sg_gallery-rendered-html.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#how-it-fits-together" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="robot_reach docs" class="md-header__button md-logo" aria-label="robot_reach docs" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            robot_reach docs
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              How it fits together
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Light"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zacharyyamaoka/robot_reach" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zacharyyamaoka/robot_reach
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="robot_reach docs" class="md-nav__button md-logo" aria-label="robot_reach docs" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    robot_reach docs
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zacharyyamaoka/robot_reach" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    zacharyyamaoka/robot_reach
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What it does (and doesn't)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../examples/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/01_pendulum/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01 · Pendulum: one joint, a circle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/02_rr_two_answers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02 · RR arm: every point has two answers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/03_five_bar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03 · Five-bar: a closed chain whose FK can fail
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/04_shoulder3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04 · 3-joint shoulder: into 3-D, with a floor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/05_ur5e/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05 · UR5e: six joints, eight answers, orientations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/06_urdf_with_gripper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06 · A URDF with a gripper: the reach of the fingers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/07_reach_config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07 · ReachConfig: voxel step, orientation steps, the down direction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/08_named_position_sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08 · Named position sets: the bubble, a dense box, a point
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/09_reading_the_levels/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09 · Reading the levels: reachable ⊃ top-down ⊃ hemisphere ⊃ dexterous
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/10_why_it_fails/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10 · Why it fails: IKFailure codes, the failure view, holes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/11_workspace_sampling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11 · Workspace sampling: checked poses for a task
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/12_save_and_load/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12 · Saving and loading: plain files, readable forever
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/13_comparing_arms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13 · Comparing arms: UR3e, UR5e, UR10e in one scene
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/14_bring_your_own_arm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14 · Bring your own arm: an `Arm` from your fk and ik
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it fits together
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="how-it-fits-together">How it fits together<a class="headerlink" href="#how-it-fits-together" title="Permanent link">&para;</a></h1>
+<p>The types are the boxes; the functions that turn one into the next are the arrows. First a robot becomes an <code>Arm</code>
+and <code>analyze</code> turns it into a <code>ReachResult</code>. Each branch after that is one use of it: store and view, sample targets,
+named position sets. Placing the base and ready / rest poses are add-ons in their own packages
+(<a href="../scope/">what robot_reach does and doesn't</a>).</p>
+<p>Every name in this picture is looked up in the package when the docs build, and the build stops if one is missing
+(<code>site/system_diagram.py</code>'s <code>check()</code>, the same spec the
+<a href="https://zacharyyamaoka.github.io/robot_reach/#how-it-fits">landing page</a> draws), so the picture is the code.</p>
+<style>
+.sd-wrap{margin:0 0 16px;padding:16px;border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);background:var(--pt-bg);overflow:hidden}
+.sd{display:block;width:100%;height:auto;max-width:100%}
+.sd .sd-node rect{fill:var(--pt-bg);stroke:var(--pt-brand);stroke-width:1.4}
+.sd .sd-msg rect{fill:var(--pt-accent-soft);stroke:var(--pt-accent)}
+.sd .sd-data rect{fill:var(--pt-bg-soft);stroke:var(--pt-text-3);stroke-dasharray:5 4}
+.sd .sd-out rect{fill:var(--pt-bg-soft);stroke:var(--pt-line);stroke-width:1.6}
+.sd .sd-t{fill:var(--pt-text);font-family:var(--pt-font-display);font-weight:700}
+.sd .sd-s{fill:var(--pt-text-2);font-family:var(--pt-font-base)}
+.sd .sd-e{fill:var(--c-fn);font-family:var(--pt-font-mono)}
+.sd .sd-lane{fill:var(--pt-accent);font-family:var(--pt-font-base);font-weight:700;letter-spacing:.06em}
+.sd .sd-a{fill:none;stroke:var(--pt-text-3);stroke-width:1.4}
+.sd .sd-ah{fill:var(--pt-text-3)}
+.sd-narrow{display:none;max-width:420px;margin:0 auto}
+.sd-key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:13px;color:var(--pt-text-2)}
+.sd-key i{display:inline-block;width:14px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1.4px solid var(--pt-brand);background:var(--pt-bg)}
+.sd-key .k-msg i{border-color:var(--pt-accent);background:var(--pt-accent-soft)}
+.sd-key .k-data i{border:1.4px dashed var(--pt-text-3);background:var(--pt-bg-soft)}
+.sd-key .k-out i{border-color:var(--pt-line);background:var(--pt-bg-soft)}
+.sd-key code{font-size:12.5px;color:var(--c-fn)}
+.sd-h{font-family:var(--pt-font-display);font-size:19px;margin:8px 0 8px;letter-spacing:-.01em}
+.sd-cols{display:grid;grid-template-columns:minmax(0,604px) minmax(0,1fr);gap:20px;align-items:start}
+.sd-cols h3{font-family:var(--pt-font-display);font-size:19px;margin:0 0 6px;letter-spacing:-.01em}
+.sd-cols p{margin:0 0 12px;color:var(--pt-text-2);font-size:14px;line-height:1.55}
+.sd-cols .code pre{font-size:12.5px;line-height:1.65}
+@media (max-width:900px){.sd-wide{display:none}.sd-narrow{display:block}.sd-cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="sd-page" markdown="0"><p class="sd-key"><span><i></i>a robot_reach type</span><span class="k-msg"><i></i>a robot_msgs message</span><span class="k-data"><i></i>arrays / files</span><span class="k-out"><i></i>outside the package</span><span><code>fn(args)</code> on an arrow: the call that makes the next box</span></p><div class="sd-wrap"><svg class="sd sd-wide" viewBox="0 0 762 1015" width="762" role="img" aria-label="How robot_reach fits together: types as boxes, functions as arrows"><defs><marker id="sd-arrow-outer-wide" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sd-ah" d="M0,0 L10,5 L0,10 z"/></marker></defs><path class="sd-a" d="M26.0,89.0  L26.0,165.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="35.0" y="124.8" font-size="11.5">urdf.arm_from_description(</text><text class="sd-e" x="35.0" y="139.3" font-size="11.5">description, tip)</text><path class="sd-a" d="M26.0,240.0  L26.0,316.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="35.0" y="283.0" font-size="11.5">analyze(arm, config)</text><path class="sd-a" d="M184.0,354.5 L216.0,354.5 L216.0,467.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="225.0" y="416.8" font-size="11.5">.save(folder)</text><path class="sd-a" d="M216.0,542.0  L216.0,618.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="225.0" y="585.0" font-size="11.5">load(folder)</text><path class="sd-a" d="M216.0,693.0  L216.0,769.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="225.0" y="736.0" font-size="11.5">.display()</text><path class="sd-a" d="M184.0,354.5 L406.0,354.5 L406.0,467.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="415.0" y="416.8" font-size="11.5">.workspace()</text><path class="sd-a" d="M406.0,542.0  L406.0,618.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="415.0" y="577.8" font-size="11.5">.top_down ·</text><text class="sd-e" x="415.0" y="592.3" font-size="11.5">.regions[name]</text><path class="sd-a" d="M406.0,693.0  L406.0,769.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="415.0" y="736.0" font-size="11.5">.sample(n, rng)</text><path class="sd-a" d="M406.0,844.0  L406.0,920.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="415.0" y="879.8" font-size="11.5">.poses() ·</text><text class="sd-e" x="415.0" y="894.3" font-size="11.5">.joint_states()</text><path class="sd-a" d="M184.0,203.5 L596.0,203.5 L596.0,316.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="605.0" y="251.3" font-size="11.5">analyze(arm,</text><text class="sd-e" x="605.0" y="265.8" font-size="11.5">positions=,</text><text class="sd-e" x="605.0" y="280.3" font-size="11.5">orientations=)</text><path class="sd-a" d="M286.0,240.0 L286.0,306.0 L730.0,306.0 L730.0,316.0" marker-end="url(#sd-arrow-outer-wide)"/><g class="sd-node sd-type"><title>robot_reach.points.PositionSet</title><rect x="198.0" y="167.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="187.0" font-size="14.0">PositionSet</text><text class="sd-s" x="208.0" y="203.0" font-size="11.0">named positions; every</text><text class="sd-s" x="208.0" y="216.0" font-size="11.0">orientation asked at each</text></g><path class="sd-a" d="M596.0,391.0  L596.0,467.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="605.0" y="434.0" font-size="11.5">.with_points(set)</text><path class="sd-a" d="M596.0,542.0  L596.0,618.0" marker-end="url(#sd-arrow-outer-wide)"/><text class="sd-e" x="605.0" y="585.0" font-size="11.5">.workspace(&quot;belt&quot;)</text><g class="sd-node sd-out"><title>or a .urdf, or your own fk, ik: anything with to_urdf_string()</title><rect x="8.0" y="16.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="36.0" font-size="14.0">RobotDescription</text><text class="sd-s" x="18.0" y="52.0" font-size="11.0">or a .urdf, or your own fk,</text><text class="sd-s" x="18.0" y="65.0" font-size="11.0">ik: anything with</text><text class="sd-s" x="18.0" y="78.0" font-size="11.0">to_urdf_string()</text></g><g class="sd-node sd-type"><title>robot_reach.arm.Arm</title><rect x="8.0" y="167.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="187.0" font-size="14.0">Arm</text><text class="sd-s" x="18.0" y="203.0" font-size="11.0">batched fk(q) · ik(T) →</text><text class="sd-s" x="18.0" y="216.0" font-size="11.0">every IK solution, a Code</text><text class="sd-s" x="18.0" y="229.0" font-size="11.0">each</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="8.0" y="318.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="338.0" font-size="14.0">ReachResult</text><text class="sd-s" x="18.0" y="354.0" font-size="11.0">reach: ReachMap ·</text><text class="sd-s" x="18.0" y="367.0" font-size="11.0">joint_maps · ranges · FK</text><text class="sd-s" x="18.0" y="380.0" font-size="11.0">cloud</text></g><g class="sd-node sd-data"><title>result.json + *.reach.npz + cloud.npz, no pickle</title><rect x="198.0" y="469.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="489.0" font-size="14.0">result folder</text><text class="sd-s" x="208.0" y="505.0" font-size="11.0">result.json + *.reach.npz +</text><text class="sd-s" x="208.0" y="518.0" font-size="11.0">cloud.npz, no pickle</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="198.0" y="620.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="640.0" font-size="14.0">ReachResult</text><text class="sd-s" x="208.0" y="656.0" font-size="11.0">the arm rebuilt from its</text><text class="sd-s" x="208.0" y="669.0" font-size="11.0">recorded factory</text></g><g class="sd-node sd-out"><title>click a point, step its IK solutions, recompute live</title><rect x="198.0" y="771.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="791.0" font-size="14.0">viser viewer</text><text class="sd-s" x="208.0" y="807.0" font-size="11.0">click a point, step its IK</text><text class="sd-s" x="208.0" y="820.0" font-size="11.0">solutions, recompute live</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.ReachableWorkspace</title><rect x="388.0" y="469.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="398.0" y="489.0" font-size="14.0">ReachableWorkspace</text><text class="sd-s" x="398.0" y="505.0" font-size="11.0">named, nested regions over</text><text class="sd-s" x="398.0" y="518.0" font-size="11.0">every checked IK solution</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.WorkspaceRegion</title><rect x="388.0" y="620.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="398.0" y="640.0" font-size="14.0">WorkspaceRegion</text><text class="sd-s" x="398.0" y="656.0" font-size="11.0">narrowed by .inside(zone) ·</text><text class="sd-s" x="398.0" y="669.0" font-size="11.0">.only(elbow=) · .within(</text><text class="sd-s" x="398.0" y="682.0" font-size="11.0">deg)</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.PoseSamples</title><rect x="388.0" y="771.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="398.0" y="791.0" font-size="14.0">PoseSamples</text><text class="sd-s" x="398.0" y="807.0" font-size="11.0">pose (n, 4, 4) · q (n, dof)</text><text class="sd-s" x="398.0" y="820.0" font-size="11.0">· configuration</text></g><g class="sd-node sd-msg"><title>robot_msgs.geometry.Pose</title><rect x="388.0" y="922.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="398.0" y="942.0" font-size="14.0">Pose · JointState</text><text class="sd-s" x="398.0" y="958.0" font-size="11.0">robot_msgs, one per sample</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="578.0" y="318.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="588.0" y="338.0" font-size="14.0">ReachResult</text><text class="sd-s" x="588.0" y="354.0" font-size="11.0">+ one ReachMap per named</text><text class="sd-s" x="588.0" y="367.0" font-size="11.0">set: result.points[name]</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="578.0" y="469.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="588.0" y="489.0" font-size="14.0">ReachResult</text><text class="sd-s" x="588.0" y="505.0" font-size="11.0">a NEW result with one more</text><text class="sd-s" x="588.0" y="518.0" font-size="11.0">set; the old one untouched</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.ReachableWorkspace</title><rect x="578.0" y="620.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="588.0" y="640.0" font-size="14.0">ReachableWorkspace</text><text class="sd-s" x="588.0" y="656.0" font-size="11.0">any named set as the</text><text class="sd-s" x="588.0" y="669.0" font-size="11.0">sampling API</text></g></svg><svg class="sd sd-narrow" viewBox="0 0 360 2048" width="360" role="img" aria-label="How robot_reach fits together: types as boxes, functions as arrows"><defs><marker id="sd-arrow-outer-narrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sd-ah" d="M0,0 L10,5 L0,10 z"/></marker></defs><path class="sd-a" d="M48.0,78.0  L48.0,148.0" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="110.6" font-size="12.5">urdf.arm_from_description(description,</text><text class="sd-e" x="57.0" y="126.1" font-size="12.5">tip)</text><path class="sd-a" d="M48.0,212.0  L48.0,282.0" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="252.4" font-size="12.5">analyze(arm, config)</text><text class="sd-lane" x="30.0" y="422.0" font-size="12.5">STORE AND VIEW · from ReachResult</text><path class="sd-a" d="M48.0,432.0  L48.0,529.9" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="484.3" font-size="12.5">.save(folder)</text><path class="sd-a" d="M48.0,593.9  L48.0,663.9" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="634.3" font-size="12.5">load(folder)</text><path class="sd-a" d="M48.0,727.9  L48.0,797.9" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="768.3" font-size="12.5">.display()</text><text class="sd-lane" x="30.0" y="937.9" font-size="12.5">SAMPLE TARGETS · from ReachResult</text><path class="sd-a" d="M48.0,947.9  L48.0,1045.8" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1000.2" font-size="12.5">.workspace()</text><path class="sd-a" d="M48.0,1109.8  L48.0,1179.8" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1150.2" font-size="12.5">.top_down · .regions[name]</text><path class="sd-a" d="M48.0,1243.8  L48.0,1313.8" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1284.2" font-size="12.5">.sample(n, rng)</text><path class="sd-a" d="M48.0,1377.8  L48.0,1447.8" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1418.2" font-size="12.5">.poses() · .joint_states()</text><text class="sd-lane" x="30.0" y="1587.8" font-size="12.5">NAMED POSITION SETS · from Arm</text><path class="sd-a" d="M48.0,1597.8  L48.0,1695.7" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1642.4" font-size="12.5">analyze(arm, positions=,</text><text class="sd-e" x="57.0" y="1657.9" font-size="12.5">orientations=)</text><g class="sd-node sd-type"><title>robot_reach.points.PositionSet</title><rect x="220.0" y="918.8" width="132.0" height="72.0" rx="8"/><text class="sd-t" x="230.0" y="938.8" font-size="13">PositionSet</text><text class="sd-s" x="230.0" y="954.8" font-size="12">named positions;</text><text class="sd-s" x="230.0" y="968.8" font-size="12">every orientation</text><text class="sd-s" x="230.0" y="982.8" font-size="12">asked at each</text></g><path class="sd-a" d="M220.0,954.8  L51.0,954.8" marker-end="url(#sd-arrow-outer-narrow)"/><path class="sd-a" d="M48.0,1759.7  L48.0,1829.7" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1800.1" font-size="12.5">.with_points(set)</text><path class="sd-a" d="M48.0,1893.7  L48.0,1963.7" marker-end="url(#sd-arrow-outer-narrow)"/><text class="sd-e" x="57.0" y="1934.1" font-size="12.5">.workspace(&quot;belt&quot;)</text><g class="sd-node sd-out"><title>or a .urdf, or your own fk, ik: anything with to_urdf_string()</title><rect x="30.0" y="16.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="36.0" font-size="15">RobotDescription</text><text class="sd-s" x="40.0" y="52.0" font-size="12">or a .urdf, or your own fk, ik: anything</text><text class="sd-s" x="40.0" y="66.0" font-size="12">with to_urdf_string()</text></g><g class="sd-node sd-type"><title>robot_reach.arm.Arm</title><rect x="30.0" y="150.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="170.0" font-size="15">Arm</text><text class="sd-s" x="40.0" y="186.0" font-size="12">batched fk(q) · ik(T) → every IK solution,</text><text class="sd-s" x="40.0" y="200.0" font-size="12">a Code each</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="30.0" y="284.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="304.0" font-size="15">ReachResult</text><text class="sd-s" x="40.0" y="320.0" font-size="12">reach: ReachMap · joint_maps · ranges · FK</text><text class="sd-s" x="40.0" y="334.0" font-size="12">cloud</text></g><g class="sd-node sd-data"><title>result.json + *.reach.npz + cloud.npz, no pickle</title><rect x="30.0" y="531.9" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="551.9" font-size="15">result folder</text><text class="sd-s" x="40.0" y="567.9" font-size="12">result.json + *.reach.npz + cloud.npz, no</text><text class="sd-s" x="40.0" y="581.9" font-size="12">pickle</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="30.0" y="665.9" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="685.9" font-size="15">ReachResult</text><text class="sd-s" x="40.0" y="701.9" font-size="12">the arm rebuilt from its recorded factory</text></g><g class="sd-node sd-out"><title>click a point, step its IK solutions, recompute live</title><rect x="30.0" y="799.9" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="819.9" font-size="15">viser viewer</text><text class="sd-s" x="40.0" y="835.9" font-size="12">click a point, step its IK solutions,</text><text class="sd-s" x="40.0" y="849.9" font-size="12">recompute live</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.ReachableWorkspace</title><rect x="30.0" y="1047.8" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1067.8" font-size="15">ReachableWorkspace</text><text class="sd-s" x="40.0" y="1083.8" font-size="12">named, nested regions over every checked</text><text class="sd-s" x="40.0" y="1097.8" font-size="12">IK solution</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.WorkspaceRegion</title><rect x="30.0" y="1181.8" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1201.8" font-size="15">WorkspaceRegion</text><text class="sd-s" x="40.0" y="1217.8" font-size="12">narrowed by .inside(zone) · .only(elbow=)</text><text class="sd-s" x="40.0" y="1231.8" font-size="12">· .within(deg)</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.PoseSamples</title><rect x="30.0" y="1315.8" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1335.8" font-size="15">PoseSamples</text><text class="sd-s" x="40.0" y="1351.8" font-size="12">pose (n, 4, 4) · q (n, dof) ·</text><text class="sd-s" x="40.0" y="1365.8" font-size="12">configuration</text></g><g class="sd-node sd-msg"><title>robot_msgs.geometry.Pose</title><rect x="30.0" y="1449.8" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1469.8" font-size="15">Pose · JointState</text><text class="sd-s" x="40.0" y="1485.8" font-size="12">robot_msgs, one per sample</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="30.0" y="1697.7" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1717.7" font-size="15">ReachResult</text><text class="sd-s" x="40.0" y="1733.7" font-size="12">+ one ReachMap per named set:</text><text class="sd-s" x="40.0" y="1747.7" font-size="12">result.points[name]</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="30.0" y="1831.7" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1851.7" font-size="15">ReachResult</text><text class="sd-s" x="40.0" y="1867.7" font-size="12">a NEW result with one more set; the old</text><text class="sd-s" x="40.0" y="1881.7" font-size="12">one untouched</text></g><g class="sd-node sd-type"><title>robot_reach.workspace.ReachableWorkspace</title><rect x="30.0" y="1965.7" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1985.7" font-size="15">ReachableWorkspace</text><text class="sd-s" x="40.0" y="2001.7" font-size="12">any named set as the sampling API</text></g></svg></div><h3 class="sd-h">The same, as Python, top to bottom</h3><pre class="sd-code"><code>import numpy as np
+
+import robot_reach as reach
+from robot_reach import points, urdf
+
+# add-ons, their own packages on top of this one: robot_placement (where to put the base), robot_ready_pose (ready / rest poses)
+
+# Kinematics in
+description: RobotDescription  # or a .urdf, or your own fk, ik: anything with to_urdf_string()
+# or urdf.arm_from_urdf(path, tip), Arm(fk=, ik=), ur5e()
+arm: Arm = urdf.arm_from_description(description, &quot;tool0&quot;)
+# voxel step per axis, grid shape, joint maps, orientation recipe; ReachConfig() = the defaults
+config: ReachConfig = reach.ReachConfig(step=(0.05, 0.05, 0.05), n_fk=20_000)
+# FK cloud → fitted grid → IK everywhere → re-check → levels (one level in); config recorded
+result: ReachResult = reach.analyze(arm, config)
+
+# Store and view
+folder: Path = result.save(&quot;out/ur5e&quot;)    # plain arrays + JSON, readable without the code
+result: ReachResult = reach.load(folder)  # any time later, in any process
+result.display()                          # blocks; Python recomputes as you click
+
+# Sample targets
+# any zone with contains(points): Box, Cylinder
+belt: Box = reach.Box(center=(0.45, 0.0, 0.05), size=(0.30, 0.40, 0.10))
+ws: ReachableWorkspace = result.workspace()
+# reachable ⊃ top_down ⊃ hemisphere ⊃ dexterous, + your own
+region: WorkspaceRegion = ws.top_down.inside(belt).only(elbow=&quot;up&quot;)
+# or .sample_pairs(n, rng), .sample_waypoints(n, k, rng)
+picks: PoseSamples = region.sample(3, np.random.default_rng(0))
+poses: list[Pose] = picks.poses()  # and picks.joint_states() -&gt; list[JointState]
+
+# Named position sets
+# generators: lattice, point, bubble, from_interests, from_named_poses
+sets: list[PositionSet] = [points.lattice(&quot;belt&quot;, belt, step=0.025), points.point(&quot;drop_bin&quot;, (0.30, -0.45, 0.30))]
+# one set for every position; a new set = a new analysis
+orientations: OrientationSet = reach.OrientationSet.sample(down=(0.0, 0.0, -1.0))
+# every orientation at every position of every set; saved as sets/&lt;name&gt;.reach.npz
+result: ReachResult = reach.analyze(arm, positions=sets, orientations=orientations)
+# add_points is its alias
+more: ReachResult = result.with_points(points.point(&quot;drop_bin&quot;, (0.30, -0.45, 0.30)))
+belt_ws: ReachableWorkspace = more.workspace(&quot;belt&quot;)  # the belt&#x27;s own voxel; .top_down.sample(n, rng) as above
+</code></pre><h3 class="sd-h">One level in: what <code>analyze()</code> does</h3><p>The four steps in <code>analyze.py</code>, in order, with its own variable names. Every IK answer is re-checked before it counts; the result is plain arrays that <code>.save()</code> writes.</p><div class="sd-wrap"><svg class="sd sd-wide" viewBox="0 0 572 713" width="572" role="img" aria-label="What analyze() does: types as boxes, functions as arrows"><defs><marker id="sd-arrow-inner-wide" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sd-ah" d="M0,0 L10,5 L0,10 z"/></marker></defs><path class="sd-a" d="M26.0,89.0  L26.0,165.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="35.0" y="124.8" font-size="11.5">fk_cloud(arm,</text><text class="sd-e" x="35.0" y="139.3" font-size="11.5">config.n_fk)</text><path class="sd-a" d="M26.0,240.0  L26.0,316.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="35.0" y="275.8" font-size="11.5">fit_grid(cloud.points,</text><text class="sd-e" x="35.0" y="290.3" font-size="11.5">config.step)</text><path class="sd-a" d="M26.0,391.0  L26.0,467.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="35.0" y="419.5" font-size="11.5">reach_map(arm,</text><text class="sd-e" x="35.0" y="434.0" font-size="11.5">positions,</text><text class="sd-e" x="35.0" y="448.5" font-size="11.5">orientations)</text><path class="sd-a" d="M286.0,391.0 L286.0,457.0 L160.0,457.0 L160.0,467.0" marker-end="url(#sd-arrow-inner-wide)"/><g class="sd-node sd-type"><title>robot_reach.orientations.OrientationSet</title><rect x="198.0" y="318.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="338.0" font-size="14.0">OrientationSet</text><text class="sd-s" x="208.0" y="354.0" font-size="11.0">22 approaches × 6 rolls</text></g><path class="sd-a" d="M184.0,52.5 L216.0,52.5 L216.0,165.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="225.0" y="107.5" font-size="11.5">joint_map(arm, axes,</text><text class="sd-e" x="225.0" y="122.0" font-size="11.5">mode)</text><path class="sd-a" d="M184.0,505.5 L406.0,505.5 L406.0,618.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="415.0" y="560.5" font-size="11.5">joint_ranges(arm,</text><text class="sd-e" x="415.0" y="575.0" font-size="11.5">reach)</text><path class="sd-a" d="M26.0,542.0  L26.0,618.0" marker-end="url(#sd-arrow-inner-wide)"/><text class="sd-e" x="35.0" y="570.5" font-size="11.5">ReachResult(reach=,</text><text class="sd-e" x="35.0" y="585.0" font-size="11.5">joint_maps=, ranges=,</text><text class="sd-e" x="35.0" y="599.5" font-size="11.5">…)</text><g class="sd-node sd-type"><title>robot_reach.arm.Arm</title><rect x="8.0" y="16.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="36.0" font-size="14.0">Arm</text><text class="sd-s" x="18.0" y="52.0" font-size="11.0">your FK + IK</text></g><g class="sd-node sd-type"><title>robot_reach.sampling.FKCloud</title><rect x="8.0" y="167.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="187.0" font-size="14.0">FKCloud</text><text class="sd-s" x="18.0" y="203.0" font-size="11.0">random joints → tool poses,</text><text class="sd-s" x="18.0" y="216.0" font-size="11.0">a Code each</text></g><g class="sd-node sd-data"><title>(P, 3) m, inside the tightest box / sphere / cylinder / hull</title><rect x="8.0" y="318.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="338.0" font-size="14.0">grid positions</text><text class="sd-s" x="18.0" y="354.0" font-size="11.0">(P, 3) m, inside the</text><text class="sd-s" x="18.0" y="367.0" font-size="11.0">tightest box / sphere /</text><text class="sd-s" x="18.0" y="380.0" font-size="11.0">cylinder / hull</text></g><g class="sd-node sd-type"><title>robot_reach.reach.ReachMap</title><rect x="8.0" y="469.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="489.0" font-size="14.0">ReachMap</text><text class="sd-s" x="18.0" y="505.0" font-size="11.0">code (P, O, S) · every OK</text><text class="sd-s" x="18.0" y="518.0" font-size="11.0">solution · .levels()</text></g><g class="sd-node sd-type"><title>robot_reach.joint_space.JointMap</title><rect x="198.0" y="167.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="208.0" y="187.0" font-size="14.0">JointMap</text><text class="sd-s" x="208.0" y="203.0" font-size="11.0">joint-pair slice + sweep,</text><text class="sd-s" x="208.0" y="216.0" font-size="11.0">why each fails</text></g><g class="sd-node sd-type"><title>robot_reach.joint_space.JointRanges</title><rect x="388.0" y="620.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="398.0" y="640.0" font-size="14.0">JointRanges</text><text class="sd-s" x="398.0" y="656.0" font-size="11.0">limits vs the angles OK</text><text class="sd-s" x="398.0" y="669.0" font-size="11.0">solutions use</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="8.0" y="620.0" width="176.0" height="73.0" rx="8"/><text class="sd-t" x="18.0" y="640.0" font-size="14.0">ReachResult</text><text class="sd-s" x="18.0" y="656.0" font-size="11.0">what .save() writes</text></g></svg><svg class="sd sd-narrow" viewBox="0 0 360 1244" width="360" role="img" aria-label="What analyze() does: types as boxes, functions as arrows"><defs><marker id="sd-arrow-inner-narrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sd-ah" d="M0,0 L10,5 L0,10 z"/></marker></defs><path class="sd-a" d="M48.0,78.0  L48.0,148.0" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="118.4" font-size="12.5">fk_cloud(arm, config.n_fk)</text><path class="sd-a" d="M48.0,212.0  L48.0,282.0" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="252.4" font-size="12.5">fit_grid(cloud.points, config.step)</text><path class="sd-a" d="M48.0,346.0  L48.0,416.0" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="370.9" font-size="12.5">reach_map(arm,</text><text class="sd-e" x="57.0" y="386.4" font-size="12.5">positions,</text><text class="sd-e" x="57.0" y="401.9" font-size="12.5">orientations)</text><g class="sd-node sd-type"><title>robot_reach.orientations.OrientationSet</title><rect x="220.0" y="353.0" width="132.0" height="58.0" rx="8"/><text class="sd-t" x="230.0" y="373.0" font-size="13">OrientationSet</text><text class="sd-s" x="230.0" y="389.0" font-size="12">22 approaches × 6</text><text class="sd-s" x="230.0" y="403.0" font-size="12">rolls</text></g><path class="sd-a" d="M220.0,382.0  L51.0,382.0" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-lane" x="30.0" y="556.0" font-size="12.5">3. JOINT MAPS · from Arm</text><path class="sd-a" d="M48.0,566.0  L48.0,663.9" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="618.3" font-size="12.5">joint_map(arm, axes, mode)</text><text class="sd-lane" x="30.0" y="803.9" font-size="12.5">4. JOINT RANGES · from ReachMap</text><path class="sd-a" d="M48.0,813.9  L48.0,911.8" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="866.2" font-size="12.5">joint_ranges(arm, reach)</text><text class="sd-lane" x="30.0" y="1051.8" font-size="12.5">THE RESULT · from ReachMap</text><path class="sd-a" d="M48.0,1061.8  L48.0,1159.7" marker-end="url(#sd-arrow-inner-narrow)"/><text class="sd-e" x="57.0" y="1106.4" font-size="12.5">ReachResult(reach=, joint_maps=,</text><text class="sd-e" x="57.0" y="1121.9" font-size="12.5">ranges=, …)</text><g class="sd-node sd-type"><title>robot_reach.arm.Arm</title><rect x="30.0" y="16.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="36.0" font-size="15">Arm</text><text class="sd-s" x="40.0" y="52.0" font-size="12">your FK + IK</text></g><g class="sd-node sd-type"><title>robot_reach.sampling.FKCloud</title><rect x="30.0" y="150.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="170.0" font-size="15">FKCloud</text><text class="sd-s" x="40.0" y="186.0" font-size="12">random joints → tool poses, a Code each</text></g><g class="sd-node sd-data"><title>(P, 3) m, inside the tightest box / sphere / cylinder / hull</title><rect x="30.0" y="284.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="304.0" font-size="15">grid positions</text><text class="sd-s" x="40.0" y="320.0" font-size="12">(P, 3) m, inside the tightest box / sphere</text><text class="sd-s" x="40.0" y="334.0" font-size="12">/ cylinder / hull</text></g><g class="sd-node sd-type"><title>robot_reach.reach.ReachMap</title><rect x="30.0" y="418.0" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="438.0" font-size="15">ReachMap</text><text class="sd-s" x="40.0" y="454.0" font-size="12">code (P, O, S) · every OK solution ·</text><text class="sd-s" x="40.0" y="468.0" font-size="12">.levels()</text></g><g class="sd-node sd-type"><title>robot_reach.joint_space.JointMap</title><rect x="30.0" y="665.9" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="685.9" font-size="15">JointMap</text><text class="sd-s" x="40.0" y="701.9" font-size="12">joint-pair slice + sweep, why each fails</text></g><g class="sd-node sd-type"><title>robot_reach.joint_space.JointRanges</title><rect x="30.0" y="913.8" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="933.8" font-size="15">JointRanges</text><text class="sd-s" x="40.0" y="949.8" font-size="12">limits vs the angles OK solutions use</text></g><g class="sd-node sd-type"><title>robot_reach.analyze.ReachResult</title><rect x="30.0" y="1161.7" width="300.0" height="62.0" rx="8"/><text class="sd-t" x="40.0" y="1181.7" font-size="15">ReachResult</text><text class="sd-s" x="40.0" y="1197.7" font-size="12">what .save() writes</text></g></svg></div><pre class="sd-code"><code>def analyze(arm: Arm, config: ReachConfig) -&gt; ReachResult:
+    # 1. FK cloud -&gt; 2. reach map
+    # bounds the grid: nobody guesses an extent
+    cloud: FKCloud = fk_cloud(arm, config.n_fk)
+    # the lattice (a step per axis) kept inside the tightest
+    # fitted shape
+    positions: np.ndarray = fit_grid(cloud.points, config.step)[0]
+    # one set, shared by every grid point; its down direction
+    # fixes top-down
+    orientations: OrientationSet = config.orientation.build()
+    # checked_inverse(arm, T) at every target: every IK solution
+    # kept, then re-checked: joint limits, FK round trip,
+    # duplicates, collision, torque, singular
+    reach: ReachMap = reach_map(arm, positions, orientations)
+
+    # 3. joint maps
+    # per joint pair; a 1-DOF arm gets a line with its torque
+    joint_maps: list[JointMap] = [joint_map(arm, axes, mode=m) for axes in config.joint_axes for m in (&quot;slice&quot;, &quot;sweep&quot;)]
+
+    # 4. joint ranges
+    # limits vs the range the working solutions use
+    ranges: JointRanges = joint_ranges(arm, reach)
+
+    # the result
+    return ReachResult(reach=reach, joint_maps=joint_maps, ranges=ranges, cloud_q=cloud.q, ...)
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../examples/14_bring_your_own_arm/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 14 · Bring your own arm: an `Arm` from your fk and ik">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                14 · Bring your own arm: an `Arm` from your fk and ik
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../api/" class="md-footer__link md-footer__link--next" aria-label="Next: API reference">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                API reference
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      MIT · Zach Yamaoka · <a href="https://zacharyyamaoka.github.io/robot_reach/">landing page</a>
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.footer", "navigation.top", "content.code.copy", "search.suggest", "navigation.indexes"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
