@@ -1,0 +1,29 @@
+35 modules, 15,435 lines
+  generators     426 lines   functions:  27 pure    1 pure-given-arm    0 impure
+  contract       813 lines   functions:  38 pure    2 pure-given-arm    0 impure
+  engine       1,016 lines   functions:  37 pure    3 pure-given-arm    5 impure
+  results        612 lines   functions:  71 pure    0 pure-given-arm    2 impure
+  arms         2,254 lines   functions:  94 pure    0 pure-given-arm   10 impure
+  viewers      2,202 lines   functions: 104 pure    4 pure-given-arm   23 impure
+  consumers    7,639 lines   functions: 281 pure   16 pure-given-arm  114 impure
+  cli            473 lines   functions:   5 pure    0 pure-given-arm    6 impure
+  all         functions: {'impure': 160, 'pure': 657, 'pure-given-arm': 26}
+upward imports (a lower layer reaching up):
+  analyze (engine) -> viewer (viewers) [lazy]
+  analyze (engine) -> workspace (results) [lazy]
+  placement_viewer (consumers) -> __init__ (cli) [lazy]
+  ready_viewer (consumers) -> __main__ (cli) [lazy]
+  ready_viewer (consumers) -> examples (cli) [lazy]
+  sampling (generators) -> arm (contract) [eager]
+duplicated helpers:
+  roll/pitch/yaw -> rotation matrix (robot_msgs.geometry.rotations.euler_to_matrix exists): viewer.rpy_matrix @ src/robot_reach/viewer.py:77, placement.rpy_matrices @ src/robot_reach/placement.py:111, urdf.rpy_matrix @ src/robot_reach/urdf.py:74
+  rotation matrix -> roll/pitch/yaw (robot_msgs: matrix_to_euler): viewer.matrix_rpy @ src/robot_reach/viewer.py:86
+  quaternion -> rotation matrix (robot_msgs: quat_to_matrix): viewer.wxyz_matrix @ src/robot_reach/viewer.py:97
+  rotation matrix -> wxyz quaternion (all three already call robot_msgs): viewer._wxyz @ src/robot_reach/viewer.py:63, rest_viewer._wxyz @ src/robot_reach/rest_viewer.py:35, pick_viewer._wxyz @ src/robot_reach/pick_viewer.py:183
+  Fibonacci sphere directions (graspnet generate_views): sampling._sphere_directions @ src/robot_reach/sampling.py:114, placement._sphere_directions @ src/robot_reach/placement.py:183
+  frame from one axis (v1 get_rotation_matrix_from_z, grasping _plane_basis): orientations._frame_from_z @ src/robot_reach/orientations.py:20, ready.Workspace.axes @ src/robot_reach/ready.py:151
+  tool straight down at a yaw (a 1-ring orientation set): ready.tool_down @ src/robot_reach/ready.py:342, examples/point_sets.top_down_pose @ (docs/proposals/point_sets.py)
+  box lattice in its own frame, then posed: sampling.Box.grid @ src/robot_reach/sampling.py:69, viewer.box_positions @ src/robot_reach/viewer.py:114, placement.WorkBox.local_points @ src/robot_reach/placement.py:145, ready.Workspace.points @ src/robot_reach/ready.py:165
+  rotation about one axis: orientations._rot_z @ src/robot_reach/orientations.py:30, robots.five_bar_pan.rx @ src/robot_reach/robots/five_bar_pan.py:260, robots.five_bar_pan.ry @ src/robot_reach/robots/five_bar_pan.py:265, urdf._rotations @ src/robot_reach/urdf.py:309, robots.five_bar_pan.rodrigues @ src/robot_reach/robots/five_bar_pan.py:244
+  wrap joints into limits (+-2pi twin): reach._wrap_into_limits @ src/robot_reach/reach.py:41, urdf.into_limits @ src/robot_reach/urdf.py:492, rest.wrap_into_limits @ src/robot_reach/rest.py:693
+  a 'workspace' box type: sampling.Box @ src/robot_reach/sampling.py:63, placement.WorkBox @ src/robot_reach/placement.py:133, ready.Workspace @ src/robot_reach/ready.py:102, goals.Workspace @ src/robot_reach/goals.py:59, mounting.Belt @ src/robot_reach/mounting.py:138

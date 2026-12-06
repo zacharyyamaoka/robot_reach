@@ -1,0 +1,383 @@
+# Proposal: the internal layout, and pure point / orientation generators you can reuse anywhere
+
+- **Status:** proposal, not merged into `src/`. Spike: [`api_layout/`](api_layout/) (runs on `main` today, no `src/` edits).
+- **Date:** 2026-12-06 · **Author:** Claude (Opus 5.5) for Zach
+- **Report:** `reports/api-layout-proposals-2026-12-06.html` (import graph, before/after layout, spike output), built by
+  [`api_layout/build_report.py`](api_layout/build_report.py).
+- **Builds on:** [point-sets-2026-12-06.md](point-sets-2026-12-06.md) (`PointSet` × one `OrientationSet`) and
+  [stable-subassembly-2026-12-06.md](stable-subassembly-2026-12-06.md) §1 (freeze the API in a PEP first).
+
+## Summary
+
+1. **Today the generators aren't impure. They're scattered.** By an AST audit, `orientations.py`, `sampling.py` and
+   `blobs.py` are already 27 of 28 functions pure (the one exception, `fk_cloud`, calls the arm's FK). The problems are
+   where generator logic lives:
+   - `sampling.py:26` imports `Arm`, so the generators can't be lifted out as they are.
+   - Eleven helpers are re-implemented in viewers and consumers: 3 × roll/pitch/yaw → matrix (robot_msgs already has
+     `euler_to_matrix`), 2 × Fibonacci sphere, 4 × "box lattice then pose it", 5 × "rotation about one axis", and so on.
+   - There are 3 IK call sites outside the engine, each with its own weaker re-check.
+2. **The levels are tied to one orientation generator.** `levels()` assumes the set has an exact tilt-0 ring. The spike
+   gives the real engine graspnet's Fibonacci views (no exact "down") and `levels()` **reports 115 of 117 belt points
+   top-down while zero top-down orientations were tested**. Nesting promotes hemisphere points up to "top-down". That's
+   harmless today, because every set in `src/` comes from `OrientationSet.sample`. It becomes a wrong answer the day
+   generators are pluggable.
+3. **Recommendation: P2 + P5.**
+   - P2: a numpy-only `robot_generators` package (points, orientations, frames: ~420 lines) with an AST purity test
+     that has been mutation-tested.
+   - P5: a typed boundary in robot_reach. `OrientationSet.from_rotations(R, approach)` names its subsets, and
+     `levels()` says "not tested" instead of over-claiming.
+   - Land it in two steps. First as `robot_reach/generators/` under the same contract, which forbids even relative
+     imports outside itself, so it can be lifted out by construction. Then as its own repo when bam grasping imports it.
+4. **The spike proves the extraction is behaviour-preserving.** It reproduces every generator today's code uses:
+   - 19 of 19 checks against `main` are bit-identical, or equal to rounding (2e-14).
+   - It reproduces graspnetAPI's `generate_views` and `viewpoint_params_to_matrix` as **two arguments of the same
+     functions**, not a third copy.
+   - Its output feeds `rr.reach_map` unchanged.
+
+---
+
+## 1. Challenging the brief
+
+| The ask assumes | Steelman of the other view | Call |
+|---|---|---|
+| The generators need to be made **pure** | They mostly are already: 27/28 in the generator modules and 657/843 functions package-wide pass the audit. Purity isn't the gap. **Placement** is: a pure helper living in `viewer.py` or `placement.py` can't be imported without the module around it. | Keep "pure", but enforce it with a test. The real fix is **one home with a no-outside-import rule**. |
+| v1's split (generators vs analysis) was **lost** | v2 kept the split for the default path (`OrientationSet.sample`, `fit_grid`). It lost it on the edges: every new tool (Ask-here, placement, ready) grew its own frame and lattice helper rather than import one. | Restore v1's `generators/` folder, but with v2's vectorised, tested code. Don't revive v1's classes (`PlacePoseGenerator` + `SaveableMixin`). |
+| A **separate package** is what makes them reusable | A subpackage of robot_reach is importable from bam grasping today (both live on this box; robot_reach's runtime deps are numpy + robot_msgs). A separate repo costs CI, a release and a PyPI publisher step only you can do. | Separate package as the **target**, subpackage as **step 1**. The purity rule makes step 2 a `git mv`. |
+| Generators should return **types** (PointSet, OrientationSet) | Types carry meaning: levels need tilt rings; graspnet's anchors need a view index; robot_msgs owns `Pose` / `Point`. A shared generators package that defines its own pose type would be a third pose type. | Generators return **arrays** (`(N,3)`, `(N,3,3)`, `(4,4)`). Each consumer wraps them in its own type at its boundary (P5). |
+| Orientation sets = tilt rings × rolls | Fibonacci views (graspnet), deviation cones (v1) and measured grasp rotations are all valid sets. | Any rotations in; tilt and roll are **read back** (`tilt_and_roll`). Levels are defined by named subsets that may be empty, and empty means "not tested". |
+
+## 2. The layout today
+
+![import graph](api_layout/out/imports.svg)
+
+*Generated by [`api_layout/layout_scan.py`](api_layout/layout_scan.py) (stdlib `ast`; it also sees lazy imports, shown
+dashed red). Each box shows lines and pure/total functions.*
+
+| Layer | Modules | Lines | Functions: pure · pure-given-arm · impure |
+|---|---|---|---|
+| **generators** | `orientations`, `sampling`, `blobs` | 426 | 27 · 1 · 0 |
+| **contract** | `arm`, `codes`, `configurations` | 813 | 38 · 2 · 0 |
+| **engine** | `reach`, `joint_space`, `analyze` | 1,016 | 37 · 3 · 5 (save/load/factory import) |
+| **results** | `workspace` | 612 | 71 · 0 · 2 (save/load) |
+| **arms** | `urdf`, `robots/*` | 2,254 | 94 · 0 · 10 |
+| **viewers** | `viewer`, `overlay`, `plots` | 2,202 | 104 · 4 · 23 |
+| **consumers** | `placement`, `mounting`, `ready`, `rest`, `goals`, `camera_view`, `pick_viewer` + their viewers / plots | **7,639** | 281 · 16 · 114 |
+| cli | `__main__`, `examples`, `__init__` | 473 | 5 · 0 · 6 |
+| **total** | 35 modules | **15,435** | 657 · 26 · 160 |
+
+"Pure" means numpy in → numpy out: no I/O, no viser or matplotlib, no globals, no unseeded randomness, no threads.
+A clock read for `timings` is allowed. "Pure-given-arm" means the function calls the arm's FK/IK, so it is pure if
+those are. The scan is a heuristic: it is conservative about I/O, and lenient about `self` mutation inside methods.
+
+**Where point / orientation generation lives today**
+
+| What | Where | Note |
+|---|---|---|
+| Tilt rings × rolls (the shared set) | `orientations.py:62` `OrientationSet.sample`; helpers `_frame_from_z` :20, `_rot_z` :30 | Generator and type in one class. `four_dof` / `hemisphere` (:48, :53) define the levels as tilt tests. |
+| FK cloud → fitted shape → lattice (the bubble) | `sampling.py:53` `fk_cloud` (calls the arm), `:168` `fit_shapes`, `:194` `fit_grid`, `:69` `Box.grid`, `:114` Fibonacci planes | `sampling.py:26 from .arm import Arm` is the only thing blocking extraction. |
+| Step choice, bounding box, lattice counts | `analyze.py:262-281`, inside `analyze()` | Generator logic in the engine. The point-sets prototype had to copy it to make `bubble()`. |
+| Identity orientation fallback | `reach.py:262` | Fine: the engine's own guard. |
+| Ask-here box: rpy → matrix, its lattice, its orientation set | `viewer.py:77-117` (`rpy_matrix`, `matrix_rpy`, `wxyz_matrix`, `box_orientations`, `box_positions`) | Generators inside the viewer. Tests import them from `viewer`. |
+| Placement: rpy → matrix, pose, Fibonacci directions, `WorkBox` lattice | `placement.py:111-189` | A second Fibonacci copy, which differs from `sampling`'s in the last bits (2e-14). |
+| Ready: belt surface points, axes, a tool-down set, the hand grid | `ready.py:102-186`, `:189-220`, `:342-361` | `candidates` / `zone_configurations` call `arm.inverse` directly (`ready.py:208`, `:358`). They re-check limits and FK codes later, never the FK round trip. |
+| Goals: task poses → configurations | `goals.py:221-260` | A third IK call site: `arm.check`, no round trip. |
+| Rotation about one axis | `five_bar_pan.py:244-269` (`rodrigues`, `rx`, `ry`), `urdf.py:309` | Arm-side, legitimately. Listed because one function serves all of them. |
+
+**Duplicated helpers** (from `layout_scan.py`, file:line):
+
+- roll/pitch/yaw → matrix: `viewer.py:77`, `placement.py:111`, `urdf.py:74`. robot_msgs `geometry.rotations.euler_to_matrix`
+  is **bit-identical** to the first two (spike §2).
+- matrix → rpy `viewer.py:86`, quaternion → matrix `viewer.py:97`: robot_msgs has `matrix_to_euler`, `quat_to_matrix`.
+- Fibonacci sphere: `sampling.py:114`, `placement.py:183`, plus graspnet's `generate_views` in bam grasping.
+- Frame from one axis: `orientations.py:20`, `ready.py:151` `Workspace.axes`, plus bam grasping's `_plane_basis`. That
+  last one divides by zero for a normal along camera +y (spike §4).
+- Box lattice, then posed: `sampling.py:69`, `viewer.py:114`, `placement.py:145`, `ready.py:165`.
+- Wrap joints into limits: `reach.py:41`, `urdf.py:492`, `rest.py:693`. Not a generator, but the same pattern.
+- Five "where is the work" types: `sampling.Box`, `placement.WorkBox`, `ready.Workspace`, `goals.Workspace`,
+  `mounting.Belt`. `ready.Workspace`'s own docstring says they "should converge".
+
+**v1 compared**
+
+| | v1 `bam_reach` (Jul 2026) | v2 `robot_reach` today |
+|---|---|---|
+| Folder | `generators/{point,view,pose}_generators.py` beside the analysis | No folder. Generator code is in `orientations.py`, `sampling.py`, `analyze.py`, `viewer.py`, `placement.py`, `ready.py` |
+| Dependencies | `transforms3d`; `visualize_points` (drawing) in the generator module | numpy only (good) |
+| Style | Loops over vectors; `List[np.ndarray]`; classes `PlacePoseGenerator` / `TablePoseGenerator` with `SaveableMixin` | Vectorised arrays; no generator classes |
+| Orientation sets | `view_generator` = deviation cone × in-plane rotations; `mask_R_list_by_angle` | `OrientationSet.sample` = tilt rings × rolls (the descendant: `max(3, round(...))` instead of `max(4, int(...))`) |
+| Reuse | Copied into bam grasping's heat maps; graspnet had its own copy | Not importable without robot_reach's viewer/placement modules |
+
+## 3. Criteria (weighted, before the options)
+
+| # | Criterion | Weight | Why, for you |
+|---|---|---|---|
+| C1 | **Reuse across packages**: bam grasping heat maps, graspnet-style anchors, placement, ready all import one copy | 25 | Your words: "I ended up using them a lot" |
+| C2 | **Purity, enforced**: a test that fails when a generator grows I/O, a clock, a global or an outside import, itself proven able to fail | 20 | "kept really pure so they can be reused"; a rule without a ruler drifts |
+| C3 | **Small, frozen API**: few names, all freezable in PEP 0001 | 20 | stable-subassembly §1; Unix-small |
+| C4 | **Migration cost / risk**: lines moved, barrier edits, downstream breakage | 15 | Peer lanes in the repo; the `Arm` contract is a barrier |
+| C5 | **Fits the point-sets model**: named PointSets × ONE OrientationSet, every IK re-checked, every failure with a reason | 20 | Your settled model of today |
+
+## 4. Five proposals
+
+### P1. A pure `robot_reach.generators` subpackage
+
+```text
+src/robot_reach/
+  generators/            NEW, numpy only, no import outside itself
+    __init__.py          the purity contract in its docstring
+    frames.py            unit, frames_from_axis, rotations_about_axis, rodrigues, plane_basis, pose, poses, angle_to
+    orientations.py      tilt_rings, rolls, rolls_every, fibonacci_directions, within_angle, tilt_and_roll, view_rotations
+    points.py            box_lattice, posed, in_box, surface_grid, in_sphere, sphere_lattice, shell_lattice,
+                         sphere_surface, voxel_keys, Shape, fit_shapes, fit_lattice
+  orientations.py        OrientationSet only; .sample() = 3 lines over generators
+  sampling.py            fk_cloud, sample_joints, joint_grid (arm side); Box / Cylinder keep .contains, .grid delegates
+  viewer.py / placement.py / ready.py   import generators instead of their own copies
+tests/test_generators_purity.py         purity.violations(generators) == [] and a planted mutant goes red
+```
+
+```python
+from robot_reach.generators import frames, orientations, points
+
+down_cone = orientations.tilt_rings(approach=(0, 0, -1), tilt_step_deg=45, max_tilt_deg=90)
+rotations = frames.frames_from_axis(down_cone.directions, orientations.rolls(6))      # (O, 3, 3)
+belt_lattice = points.posed(points.box_lattice((0.4, 0.8, 0.0), step=0.025), belt_pose)  # (P, 3)
+```
+
+- **Moves:** about 420 lines into `generators/`. About 150 lines of duplicates deleted from `viewer`, `placement`,
+  `ready` and `sampling`.
+- **Breaks downstream:** nothing. `OrientationSet.sample`, `Box.grid`, `fit_grid` and `viewer.box_positions` stay as
+  one-line wrappers. Tests import some helpers by their current paths, so those stay as names:
+  - `tests/test_feedback_1123b.py:195` imports `rpy_matrix`, `matrix_rpy`, `wxyz_matrix`, `box_orientations` and
+    `box_positions` from `viewer`;
+  - `tests/test_urdf.py:23` imports `urdf.rpy_matrix`.
+
+  The `viewer` ones become thin calls to robot_msgs. Watch the units: `viewer.rpy_matrix` takes **degrees** and
+  robot_msgs takes radians.
+- **Purity:** `api_layout/purity.py` as a test. It covers imports (numpy/math/dataclasses/typing only, and relative
+  imports only inside the folder), no `open` / `print` / clock / global random, no `global`, and no writes into
+  arguments. Mutation-tested: plant `import json` + `print` + `points[0] = 0` and it reports 3 violations.
+- **Cost:** ~1 day, one lane. Not a barrier: `reach_map` and `Arm` are untouched.
+- **−** bam grasping must depend on robot_reach to get a Fibonacci sphere.
+
+### P2. Its own tiny package: `robot_generators` (numpy only)
+
+```text
+robot_generators/                (new repo, PyPI robot-generators: name free as of 2026-12-06)
+  src/robot_generators/{frames,orientations,points}.py      the same ~420 lines as P1
+  tests/test_purity.py, tests/test_generators.py           purity + golden numbers (today's robot_reach as oracle)
+  pyproject.toml                                           dependencies = ["numpy>=1.26"]
+robot_reach          depends on robot_generators; OrientationSet / fit_grid wrap it
+bam_grasp_viewer     from robot_generators import orientations, frames   (drops _plane_basis, generate_views copies)
+```
+
+```python
+from robot_generators import frames, orientations
+
+anchors = orientations.view_rotations(n_views=300, n_angles=12)                  # graspnet's 3,600 grasp anchors
+heat_map_rotations = frames.frames_from_axis(-orientations.fibonacci_directions(64), orientations.rolls(6))
+in_plane_u, in_plane_v = frames.plane_basis(belt_normal)                         # never NaN
+```
+
+- **Moves:** the P1 code into its own repo, plus CI and a publish workflow (copy robot_msgs').
+- **Breaks downstream:** nothing at the API. robot_reach gains a runtime dependency. Its PyPI release then needs
+  robot-generators released first.
+- **Purity:** the same test, plus the strongest guard there is: the package *cannot* import robot_reach because it is
+  not installed in its CI.
+- **Cost:** ~1.5 days, plus **one PyPI pending-publisher step only you can do**.
+- **+** The one place bam grasping, robot_reach, placement and any future graspnet-style tool get their spheres and
+  frames from. It also matches your robot_* family: leaves never import each other, and they all import robot_msgs or
+  numpy.
+
+### P3. A composable generator algebra (recipes as objects)
+
+```python
+from robot_reach.generators import Lattice, Sphere, Rings, Rolls, Point
+
+belt = Lattice(size=(0.4, 0.8, 0.0), step=0.025).posed(belt_pose)
+bubble = Lattice.around(fk_points, step=0.106).within(Sphere.fit(fk_points) & Hull.fit(fk_points))
+targets = (belt | Point((0.3, -0.45, 0.3))) * (Rings(approach=DOWN, step_deg=45) * Rolls(6))
+targets.spec()        # {"op": "product", "of": [...]}: JSON provenance for PointSet.source, for free
+targets.generate()    # -> arrays; nothing runs until here
+```
+
+- **+** Provenance and save/load of a recipe come for free. The viewer could edit a recipe tree, and a set's `source`
+  becomes exact.
+- **−** It's a framework: operator overloading, lazy evaluation, a spec schema to freeze. It doesn't read top to
+  bottom (your readable-Python rule) and has ~15 public names to freeze instead of ~25 functions. v1 had generator
+  classes with `SaveableMixin`, and v2 dropped them for plain functions without missing them. Plain functions compose
+  already: `posed(box_lattice(...), pose)[in_sphere(...)]`.
+- **Purity:** harder. A lazy object holds state, so "numpy in → numpy out" holds only at `.generate()`.
+- **Cost:** ~2-3 days. Every call site changes style.
+
+### P4. Move the consumers out (Unix-small first)
+
+```text
+robot_reach/      (~7.4k lines)  contract, generators, engine, results, viewer/overlay/plots, urdf, robots
+robot_placement/  placement.py, placement_viewer.py, mounting.py, mounting_viewer.py            (~2.1k)
+robot_ready/      ready.py, ready_viewer.py, rest.py, rest_viewer.py, rest_plots.py, goals.py, camera_view.py  (~4.6k)
+bam_ws            pick_viewer.py beside its PickSource (bam_rack_twin/pick_ik.py)                (~1k)
+```
+
+- **+** It halves robot_reach, and each consumer then *must* import shared generators, since it can't reach private
+  helpers. It also unifies the five "where is the work" types on the way out.
+- **−** It doesn't by itself give bam grasping a generator to import. Generators would still be wherever they are.
+- **Breaks:** `python -m robot_reach rest | ready | placement | mounting`, `robot-sdk.toml`'s `goals.solve`, bam_rack_twin's
+  `robot_reach.pick_viewer` import, and arm_motion_bench's editable pin. About 60 tests move. Two ready-pose solvers
+  must be consolidated first (stable-subassembly §1).
+- **Cost:** 3-5 days, several barrier edits. stable-subassembly judged it "not needed for stable".
+
+### P5. A typed boundary between generators and engine: `PointSet` / `OrientationSet` with named subsets
+
+```python
+@dataclass(frozen=True, eq=False)
+class OrientationSet:                        # robot_reach's type, built from ANY generator's rotations
+    R: np.ndarray                            # (O, 3, 3); column 2 = tool approach
+    approach: np.ndarray                     # (3,)
+    tilt: np.ndarray                         # (O,) read back by generators.tilt_and_roll
+    roll: np.ndarray                         # (O,)
+    subsets: Mapping[str, np.ndarray]        # {"top_down": mask, "hemisphere": mask, "dexterous": all}; may be EMPTY
+
+    @classmethod
+    def from_rotations(cls, rotations, approach=(0, 0, -1), source=None) -> OrientationSet: ...
+
+@dataclass(frozen=True, eq=False)
+class PointSet:                              # from point-sets-2026-12-06.md, unchanged
+    name: str
+    positions: np.ndarray                    # (P, 3)
+    source: dict                             # {"generator": "box_lattice", "size": ..., "step_m": ...}
+
+point_set = PointSet("belt", points.posed(points.box_lattice((0.4, 0.8, 0.0), 0.025), belt_pose), source)
+shared = OrientationSet.from_rotations(frames.frames_from_axis(-orientations.fibonacci_directions(64), orientations.rolls(6)))
+belt_map = reach.reach_map(arm, point_set.positions, shared)
+belt_map.levels()          # top-down level reads subsets["top_down"]: empty -> "not tested" (a distinct level), never promoted
+```
+
+- **What it fixes:** the over-claim the spike measured (115/117 "top-down" with 0 top-down orientations tested). It
+  also puts the three stray IK call sites (`ready.py:208`, `:358`, `goals.py:236`) on the engine: a one-ring
+  `OrientationSet` through `reach_map` gets the full re-checks (FK round trip, dedupe, torque, singular).
+- **Breaks:** `ReachMap.levels()` gains a "not tested" value for sets without a subset. Saved maps keep loading, since
+  subsets are recomputed from tilt. `reach_map.v3` would store `subsets` only if a set's subsets aren't the tilt
+  defaults.
+- **Purity:** the types live in robot_reach. Generators never see them, so nothing to enforce there. Enforce the
+  boundary instead: `tests/test_contract.py` asserts `reach_map` accepts arrays or `OrientationSet` and nothing from
+  viewers.
+- **Cost:** ~½ day on top of point sets. It fits *exactly* the "named point sets × ONE orientation set" model.
+
+### Scores (0-5)
+
+| Criterion (weight) | P1 | P2 | P3 | P4 | P5 | **P2 + P5** |
+|---|---|---|---|---|---|---|
+| C1 reuse across packages (25) | 3 | 5 | 4 | 2 | 3 | **5** |
+| C2 purity, enforced (20) | 5 | 5 | 3 | 2 | 3 | **5** |
+| C3 small frozen API (20) | 4 | 4 | 2 | 4 | 4 | **4** |
+| C4 migration cost / risk (15) | 5 | 3 | 2 | 1 | 4 | **3** |
+| C5 fits point sets (20) | 4 | 4 | 3 | 3 | 5 | **5** |
+| **Weighted /100** | **82** | **86** | **58** | **49** | **75** | **90** |
+
+## 5. Recommendation: P2 + P5, landed in two steps
+
+1. **Step 1, one lane, inside the PEP-0001 freeze** (with point sets):
+   - add `src/robot_reach/generators/` (P1's layout, the spike's code verbatim), `tests/test_generators_purity.py`,
+     and golden tests (the spike's §2 rows);
+   - add `OrientationSet.from_rotations` + `subsets`, and make `levels()` say "not tested" (P5);
+   - delete the duplicates in `viewer`, `placement`, `ready` and `sampling` (rpy → robot_msgs `euler_to_matrix`).
+
+   No public name disappears.
+2. **Step 2, when bam grasping first imports a generator:**
+   - `git mv src/robot_reach/generators` into a new `robot_generators` repo;
+   - leave `robot_reach.generators` as a re-export for one minor version.
+
+   The purity test's "no relative import outside the folder" rule (it catches today's `sampling.py:26 from .arm`)
+   guarantees the move compiles.
+3. **Not now:** P3 (a framework for what three plain functions already do) and P4 (worth doing, but as the separate
+   "Unix-small" lane after the freeze, alongside folding `ready`/`goals`/`rest` into one solver).
+
+What the PEP would freeze from this:
+
+- `robot_generators.{frames, orientations, points}`: the function names above, all arrays in / arrays out;
+- `robot_reach.OrientationSet.from_rotations`, `OrientationSet.subsets`;
+- `PointSet`;
+- the "not tested" level.
+
+## 6. Proof: the spike
+
+```bash
+taskset -c 2-5,16,17 uv run --project /home/bam/robot_reach python /home/bam/robot_reach/docs/proposals/api_layout/spike.py
+taskset -c 2-5,16,17 uv run --project /home/bam/robot_reach --extra test pytest -q /home/bam/robot_reach/docs/proposals/api_layout/test_spike.py
+```
+
+Real output (2026-12-06, `main` @ `fd9d113`, closed-form UR5e), rows that are bit-identical elided to a count;
+the full text is in [`api_layout/out/spike_output.txt`](api_layout/out/spike_output.txt):
+
+```text
+robot_generators spike: pure numpy point/orientation generators, checked against today's robot_reach
+
+1. purity (docs/proposals/api_layout/purity.py)
+   robot_generators/          : pure, 0 violations
+   today's orientations/sampling/blobs: 1 violation(s): sampling.py:26: imports .arm from outside the generators (it would not come along if lifted out)
+   mutant (json + print + write into an argument planted): 3 violation(s), the check goes red:
+      points.py:21: imports json
+      points.py:45: writes into argument 'points' (points[0])
+      points.py:44: calls print()
+
+2. same answer as today's robot_reach
+   (12 rows identical)
+   placement._sphere_directions(64)                                                             equal to rounding (2e-14)
+   (6 rows identical)
+
+3. graspnetAPI (oracle: its formulas transcribed)
+   (2 rows identical)
+   300 views x 12 angles: viewpoint_params_to_matrix(-view, angle)                              equal to rounding (3e-16)
+   2,003 random towards (incl. vertical) x angle                                                equal to rounding (3e-16)
+
+4. plane basis (bam grasping)
+   grasping rule, normal = camera +y                                                            u = [nan nan nan] (NaN: divides by |n x y| = 0)
+   frames.plane_basis, 10,006 normals (6 axes + random)                                         finite, orthonormal, u x v = n to 8.2e-16
+
+5. tilt and roll from rotations alone
+   (4 rows identical)
+
+6. generators -> OrientationSet -> rr.reach_map, closed-form UR5e, a belt yawed 30°
+   tilt rings 45° to 180° x 6 rolls (today's default): 117 belt pts x 132 orientations          {'reachable': '100%', 'top-down': '100%', 'hemisphere': '97%', 'dexterous': '97%'} · {'OK': 121812, 'NO_SOLUTION': 1740} · 1.8 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() >= top-down at 117 pts
+   graspnet: 64 Fibonacci views x 6 rolls (no exact down): 117 belt pts x 384 orientations      {'reachable': '100%', 'top-down': '98%', 'hemisphere': '98%', 'dexterous': '97%'} · {'OK': 354204, 'NO_SOLUTION': 5220} · 3.7 s
+                                                                                                top-down orientations tested: 0; top-down mask true at 0 pts; levels() >= top-down at 115 pts  <- OVER-CLAIM: nesting promotes hemisphere points to 'top-down' with no top-down orientation tested
+   the same + the exact approach as ring 0: 117 belt pts x 390 orientations                     {'reachable': '100%', 'top-down': '100%', 'hemisphere': '98%', 'dexterous': '97%'} · {'OK': 359748, 'NO_SOLUTION': 5292} · 3.6 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() >= top-down at 117 pts
+
+verdict: every generator matches; the package is pure; the engine takes its output unchanged
+```
+
+`test_spike.py`: **5 passed** in 8.3 s.
+
+What this shows:
+
+- **Extraction is behaviour-preserving.** Every generator today's code uses gives the same numbers from the pure
+  package: the shared orientation set (3 variants), `Box.grid`, `fit_grid` on 3 arms' FK clouds, the Fibonacci planes,
+  the Ask-here box, `tool_down`. The one non-identical row is `placement`'s own Fibonacci copy, which already differs
+  from `sampling`'s by 2e-14. Two copies of the same formula had already drifted.
+- **graspnet is two arguments, not a copy.** `approach_column=0, side="world_z_cross"` reproduces
+  `viewpoint_params_to_matrix` on 2,003 random directions (vertical ones included) to 3e-16, and
+  `fibonacci_directions(n, "graspnet")` is `generate_views` bit for bit. The oracle is graspnetAPI's formulas,
+  transcribed with a citation.
+- **The purity ruler can fail.** It goes red on today's `sampling.py` (the `Arm` import) and on a planted mutant.
+- **The typed boundary works today, and found a real hole.** Generator arrays → `OrientationSet` → `rr.reach_map` run
+  unchanged. A set without an exact "down" ring makes `levels()` over-claim top-down on 115 of 117 points (P5 fixes it).
+
+Not done here:
+
+- no `src/` edit (by design);
+- v1's `generate_deviation_vectors` isn't bit-checked: it needs transforms3d, and today's `tilt_rings` is its
+  descendant, which is checked;
+- bam grasping isn't switched over (it's in bam_ws).
+
+## 7. Open questions only you can answer (each with the default I'd take)
+
+1. **Package name.** *Default: `robot_generators`* (your word, the robot_* family; free on PyPI). An alternative is
+   `pose_generators`.
+2. **When to split (step 2)?** *Default: when bam grasping's heat maps first import it*, not before. Until then the
+   subpackage costs nothing.
+3. **"Not tested" as its own level, or `levels()` raising for a set without the subset?** *Default: its own level*
+   (grey in the viewer), the same way joint-space cells show "never OK". A raise would break the viewer on a valid
+   Fibonacci set.
+4. **Land step 1?** *Default: yes, as one lane together with point sets and before the PEP-0001 freeze*, after the
+   mesh-performance lane (it touches `viewer.py` imports only).
