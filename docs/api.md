@@ -354,6 +354,26 @@ torque, **Ask here** → a box you move and tilt in 3-D (its −Z is the approac
 set in the Workspace panel (`belt · 5,049 pts @ 25 mm · top-down 94 %`, `drop_bin · 1 pt · top-down 100 %`): each set is
 drawn at its own voxel size in the map's colours (a pose set read from a pre-2026-12-06 file: a tool frame with a green / red dot); untick to hide.
 
+### 5b. Compare finished analyses (`robot_reach.compare`, `robot_reach.compare_viewer`)
+
+```python
+cmp = reach.compare([res_a, "out/ur10e"], poses={"ur10e": (1.2, 0, 0, 0, 0, 0)})   # -> Comparison; never analyses
+cmp.set_level("top_down"); cmp.set_pose(name, pose6)                # one level for all (lock step); a base pose
+cmp.volumes(level=None) -> {name: m³}                               # the level's voxels × step³, own grid
+cmp.box_coverage(Box, step=0.025) -> Coverage                       # robots × levels, fraction of the box's points
+cmp.section("y", 0.0) -> {"outlines": {name: (M, 2, 3)}, "images", "edge_error"}
+cmp.shell(name, level=None, smooth=0) -> (verts, faces)             # base frame; exact volume when smooth=0
+cmp.edge_error() -> {name: m}                                       # worst snap to a voxel centre; 0 = exact
+cmp.display()                                                       # CompareViewer (viser)
+plots.outline_atlas(cmp) -> Figure                                  # levels as columns; top / side / volume rows
+```
+
+Pure numpy (`compare.py`); its judgement is the placement view's `covered_mask` (copied, so compare does not depend on
+`placement.py`): world point → base frame → nearest voxel; oriented levels against the world's down. From a result it
+reads only `reach.positions`, `reach.valid_mask`, `reach.orientations.R`, `reach.task` and `config["step"]`.
+CLI: `python -m robot_reach compare <result_dir> <result_dir> ... [--pose name=x,y,z[,r,p,y]] [--box w,l,h --centre
+x,y,z] [--level L] [--no-view]` (m, deg).
+
 ## 6. Rest and ready poses (`robot_reach.rest`, `robot_reach.goals`)
 
 `RestStudy(arm, Scene, motors, gates, criteria).measure(q)` → footprint, clearance over a belt and

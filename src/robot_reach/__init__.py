@@ -15,11 +15,14 @@
     result = reach.analyze(ur5e(), positions=[points.lattice("belt", belt, step=0.025), points.point("bin", xyz)],
                            orientations=reach.OrientationSet.sample(down=(0, 0, -1)))
     result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("drop", xyz))
+
+    reach.compare(["out/ur3e", "out/ur5e", "out/ur10e"]).display()   # finished analyses side by side (compare_viewer)
 """
 
 import warnings as _warnings
 
 from . import generators, points, schema
+from .compare import Comparison, compare
 from .analyze import ReachResult, analyze, load
 from .arm import Arm, ArmMesh
 from .codes import CODE_COLORS, CODE_LABELS, LEVEL_NAMES, Code
@@ -60,6 +63,8 @@ __all__ = [
     "reach_map",
     "checked_inverse",
     "generators",
+    "Comparison",
+    "compare",
     "points",
     "schema",
     "ReachResult",

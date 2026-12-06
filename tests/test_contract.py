@@ -136,6 +136,11 @@ def test_reach_config_round_trips_and_records_how_a_result_was_computed(tmp_path
     assert len(result.reach.orientations) == len(cfg.orientation.build())
     xs, ys, zs = (np.unique(np.round(result.reach.positions[:, a], 9)) for a in range(3))
     assert np.allclose(np.diff(xs), 0.24) and np.allclose(np.diff(ys), 0.3) and np.allclose(np.diff(zs), 0.2)  # per axis
+    from robot_reach.compare import ReachVoxels  # the compare viewer reads the per-axis lattice too
+
+    vox = ReachVoxels.from_result(result)
+    assert np.allclose(vox.step_xyz, (0.24, 0.3, 0.2)) and vox.step == 0.2
+    assert np.array_equal(vox.lookup(result.reach.positions), np.arange(result.reach.n_positions))
     loaded = reach.load(result.save(tmp_path / "r"))
     assert loaded.reach_config == cfg
     assert json.loads((tmp_path / "r" / "result.json").read_text())["schema"] == "robot_reach.result.v4"
