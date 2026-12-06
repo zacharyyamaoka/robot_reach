@@ -1,0 +1,1138 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>robot_reach</title>
+<meta name="description" content="Robot kinematics for any number of joints: a RobotDescription in, FK and IK out, and the workspace they reach, sampled and explored live in viser.">
+<meta name="theme-color" content="#0f3b5f">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<script>try{var t=localStorage.getItem('rr-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{--pt-font-base:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;--pt-font-display:'Space Grotesk','Inter',ui-sans-serif,system-ui,sans-serif;--pt-font-mono:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,monospace;
+--pt-bg:#ffffff;--pt-bg-soft:#f2f6fa;--pt-bg-deep:#0a1f33;--pt-on-deep:#e8f0f8;--pt-text:#0b1b2b;--pt-text-2:#3d5166;--pt-text-3:#6b7d90;--pt-line:#d9e2ec;
+--pt-brand:#0f4c81;--pt-brand-2:#1763a6;--pt-brand-soft:rgba(15,76,129,.1);--pt-accent:#c98a00;--pt-accent-soft:rgba(229,165,0,.16);--pt-warn:#d6402b;
+--pt-radius:14px;--pt-radius-sm:8px;--pt-border-w:1px;--pt-shadow:0 1px 2px rgba(10,31,51,.06),0 8px 24px rgba(10,31,51,.06);
+--pt-display-weight:700;--pt-display-tracking:-0.025em;--pt-logo-body:#0f4c81;--pt-logo-belly:#c9d6e3;--pt-logo-fin:#f0ad00;
+--c-kw:#7c2fa8;--c-str:#2a7a2a;--c-num:#b35c00;--c-com:#6b7d90;--c-fn:#1763a6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pt-bg:#07131f;--pt-bg-soft:#0c1d2e;--pt-bg-deep:#040c15;--pt-text:#e6edf5;--pt-text-2:#a9b8c8;--pt-text-3:#7a8b9c;--pt-line:#1b3046;
+--pt-brand:#5fb0ff;--pt-brand-2:#8cc6ff;--pt-brand-soft:rgba(95,176,255,.14);--pt-accent:#ffc21a;--pt-accent-soft:rgba(255,194,26,.14);--pt-warn:#ff6b57;
+--pt-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);--pt-logo-body:#3d8fe0;--pt-logo-fin:#ffc21a;
+--c-kw:#c792ea;--c-str:#9ece6a;--c-num:#ff9e64;--c-com:#7a8b9c;--c-fn:#8cc6ff}}
+:root[data-theme="dark"]{--pt-bg:#07131f;--pt-bg-soft:#0c1d2e;--pt-bg-deep:#040c15;--pt-text:#e6edf5;--pt-text-2:#a9b8c8;--pt-text-3:#7a8b9c;--pt-line:#1b3046;
+--pt-brand:#5fb0ff;--pt-brand-2:#8cc6ff;--pt-brand-soft:rgba(95,176,255,.14);--pt-accent:#ffc21a;--pt-accent-soft:rgba(255,194,26,.14);--pt-warn:#ff6b57;
+--pt-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);--pt-logo-body:#3d8fe0;--pt-logo-fin:#ffc21a;
+--c-kw:#c792ea;--c-str:#9ece6a;--c-num:#ff9e64;--c-com:#7a8b9c;--c-fn:#8cc6ff}
+*{box-sizing:border-box}
+html{overflow-x:hidden;scroll-padding-top:72px}
+body{margin:0;background:var(--pt-bg);color:var(--pt-text);font:16px/1.6 var(--pt-font-base);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:var(--pt-brand)}
+h1,h2{font-family:var(--pt-font-display);font-weight:var(--pt-display-weight);letter-spacing:var(--pt-display-tracking);line-height:1.05;margin:0}
+/* nav: VitePress' bar */
+.nav{position:sticky;top:0;z-index:10;background:var(--pt-bg);border-bottom:1px solid var(--pt-line)}
+.nav-in{max-width:1376px;margin:0 auto;height:64px;padding:0 32px;display:flex;align-items:center;gap:24px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--pt-text);text-decoration:none;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.brand .mark{width:34px;height:auto}
+.nav-links{margin-left:auto;display:flex;gap:24px}
+.nav-links a{color:var(--pt-text);text-decoration:none;font-size:14px;font-weight:500}
+.nav-links a:hover{color:var(--pt-brand)}
+.theme{margin-left:8px;width:40px;height:22px;border-radius:11px;border:1px solid var(--pt-line);background:var(--pt-bg-soft);cursor:pointer;position:relative;padding:0}
+.theme::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--pt-bg);box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .2s}
+.is-dark .theme::after{transform:translateX(18px)}
+/* landing */
+.pt-landing{--gap:clamp(48px,7vw,96px);max-width:1180px;margin:0 auto;padding:24px 24px 96px}
+section{margin-top:var(--gap)}
+section.hero{margin-top:clamp(16px,4vw,48px)}
+.section-head{max-width:760px;margin-bottom:24px}
+.section-head h2{font-size:clamp(26px,3.4vw,38px)}
+.section-head p{margin:10px 0 0;color:var(--pt-text-2);font-size:16px;line-height:1.6}
+.hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.eyebrow{margin:0 0 14px;color:var(--pt-accent);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.wordmark{display:flex;align-items:center;gap:12px;font-size:clamp(38px,4.6vw,66px);min-width:0;overflow-wrap:anywhere}
+.wordmark .mark{width:1.05em;height:auto;flex:none}
+.lead{margin:22px 0 0;font-size:clamp(19px,2vw,23px);line-height:1.45;font-weight:600}
+.sub{margin:14px 0 0;color:var(--pt-text-2);font-size:16px;line-height:1.6}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;padding:10px 18px;border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius-sm);color:var(--pt-text);font-weight:600;font-size:15px;text-decoration:none;transition:background .15s,border-color .15s}
+.btn:hover{border-color:var(--pt-brand)}
+.btn.primary{background:var(--pt-brand);border-color:var(--pt-brand);color:var(--pt-bg)}
+.btn.primary:hover{background:var(--pt-brand-2)}
+.btn.ghost{border-color:transparent;color:var(--pt-text-2);cursor:default;font-weight:500}
+.hero-stage{position:relative;min-width:0;padding:14px;border-radius:calc(var(--pt-radius) + 6px);background:radial-gradient(120% 90% at 85% 0%,rgba(255,194,26,.12),transparent 55%),linear-gradient(160deg,#0f4c81 0%,#0a1f33 70%);box-shadow:var(--pt-shadow)}
+.hero-stage video{display:block;width:100%;border-radius:var(--pt-radius-sm);background:#000}
+.hero-stage .legend{color:#e8f0f8;margin:12px 2px 0}
+.hero-stage .caption{color:rgba(232,240,248,.72);margin:8px 2px 0;font-size:13px;line-height:1.5}
+.hero-stage .caption a{color:#ffc21a}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.sw{display:inline-flex;align-items:center;gap:6px}
+.sw i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(255,255,255,.35)}
+/* steps strip */
+.stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.stages li{border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);background:var(--pt-bg);transition:border-color .15s,transform .15s}
+.stages li:hover{border-color:var(--pt-brand);transform:translateY(-2px)}
+.stages li a{display:block;height:100%;padding:16px;color:inherit;text-decoration:none}
+.stages li.out{background:var(--pt-brand-soft);border-color:var(--pt-brand)}
+.stages .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--pt-accent-soft);color:var(--pt-accent);font-family:var(--pt-font-mono);font-weight:700;font-size:14px}
+.stages strong{display:block;margin-top:10px;font-size:16px}
+.stages p{margin:6px 0 0;color:var(--pt-text-2);font-size:14px;line-height:1.5}
+.stages code{font-size:12.5px}
+.more{margin-top:14px;font-size:14px}
+/* code */
+code{font-family:var(--pt-font-mono);font-size:.875em;background:var(--pt-bg-soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.code{position:relative;margin:0 0 16px;background:var(--pt-bg-soft);border-radius:var(--pt-radius-sm)}
+.code .lang{position:absolute;top:6px;right:12px;font-size:12px;color:var(--pt-text-3);font-family:var(--pt-font-base)}
+.code pre,pre.out{margin:0;padding:20px 24px;overflow-x:auto;font:13.5px/1.7 var(--pt-font-mono)}
+.code pre code,pre.out code{background:none;padding:0;font-size:inherit;overflow-wrap:normal}
+pre.out{margin:-8px 0 16px;background:var(--pt-bg);border:1px solid var(--pt-line);border-radius:var(--pt-radius-sm);color:var(--pt-text-2);font-size:12.5px;padding:12px 24px}
+.code .k,.code .kn,.code .kd,.code .kc,.code .ow,.code .nb{color:var(--c-kw)}
+.code .s,.code .s1,.code .s2,.code .sd,.code .si,.code .sa{color:var(--c-str)}
+.code .m,.code .mi,.code .mf{color:var(--c-num)}
+.code .c,.code .c1,.code .cm{color:var(--c-com);font-style:italic}
+.code .nf,.code .fm{color:var(--c-fn)}
+.quick{max-width:860px}
+/* proof table */
+.table{border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);overflow:hidden}
+.tr{display:grid;grid-template-columns:minmax(170px,1.4fr) 92px 64px 104px minmax(140px,2fr) 76px;gap:12px;align-items:center;padding:11px 16px;border-top:1px solid var(--pt-line)}
+.tr.head{border-top:0;background:var(--pt-bg-soft);color:var(--pt-text-3);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.name strong{display:block;font-size:15px}
+.name small{color:var(--pt-text-3);font-size:12px}
+.num{text-align:right;font-family:var(--pt-font-mono);font-variant-numeric:tabular-nums;font-size:14px}
+.tr.head .num{font-family:var(--pt-font-base)}
+.num small{color:var(--pt-text-3);margin-left:4px;font-size:12px}
+.num.strong{font-weight:700}
+.num.dim{color:var(--pt-text-3)}
+.bars{display:flex;height:10px;border-radius:3px;overflow:hidden;background:var(--pt-bg-soft);border:1px solid var(--pt-line)}
+.bars i{display:block;height:100%}
+.tr.head .bars,.bars.none{height:auto;background:none;border:0;border-radius:0}
+.bars.none{color:var(--pt-text-3);font-size:12.5px;line-height:1.4}
+.footnote{margin-top:14px;max-width:820px;color:var(--pt-text-2);font-size:14px;line-height:1.6}
+.footnote .legend .sw i{border-color:var(--pt-line)}
+/* figures */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.shot{margin:0;border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);overflow:hidden;background:var(--pt-bg);transition:border-color .15s}
+.shot:hover{border-color:var(--pt-brand)}
+.shot img{display:block;width:100%;height:auto;background:#fff;border-bottom:1px solid var(--pt-line)}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.feature-video{margin:0 0 16px;padding:12px;border-radius:calc(var(--pt-radius) + 6px);background:linear-gradient(160deg,#0f4c81 0%,#0a1f33 70%);box-shadow:var(--pt-shadow)}
+.feature-video video{display:block;width:100%;border-radius:var(--pt-radius-sm);background:#fff}
+.feature-video figcaption{color:rgba(232,240,248,.78);margin:10px 4px 2px;font-size:13.5px;line-height:1.5}
+.shot figcaption{padding:10px 14px 12px;color:var(--pt-text-2);font-size:13.5px;line-height:1.5}
+/* promises */
+.promises{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.promise{padding:20px;border-top:3px solid var(--pt-accent);background:var(--pt-bg-soft);border-radius:var(--pt-radius-sm)}
+.promise strong{font-size:16px}
+.promise p{margin:8px 0 0;color:var(--pt-text-2);font-size:14px;line-height:1.55}
+.promise .how{color:var(--pt-text-3);font-size:13px}
+/* long reference blocks */
+details.fold{border:var(--pt-border-w) solid var(--pt-line);border-radius:var(--pt-radius);padding:0 20px}
+details.fold>summary{cursor:pointer;padding:16px 0;font-weight:600;color:var(--pt-brand);list-style-position:inside}
+details.fold[open]>summary{border-bottom:1px solid var(--pt-line);margin-bottom:16px}
+.doc{max-width:900px;font-size:15px}
+.doc h3{font-family:var(--pt-font-display);font-size:21px;margin:32px 0 8px;letter-spacing:-.01em}
+.doc h2{font-family:var(--pt-font-display);font-size:22px;margin:36px 0 8px}
+.doc table{display:block;overflow-x:auto;max-width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0 16px}
+.doc th,.doc td{padding:7px 10px;border:1px solid var(--pt-line);text-align:left;vertical-align:top}
+.doc th{background:var(--pt-bg-soft)}
+.doc pre{background:var(--pt-bg-soft);border-radius:var(--pt-radius-sm);padding:16px 20px;overflow-x:auto;font:13px/1.6 var(--pt-font-mono)}
+.doc pre code{background:none;padding:0;overflow-wrap:normal}
+.nb-md{max-width:900px}
+.cta{display:flex;align-items:center;gap:16px;padding-top:32px;border-top:1px solid var(--pt-line);color:var(--pt-text-2)}
+.cta .mark{width:56px;flex:none}
+.cta p{margin:0;font-size:16px}
+footer{border-top:1px solid var(--pt-line);padding:24px;text-align:center;color:var(--pt-text-2);font-size:14px}
+@media (max-width:960px){.hero{grid-template-columns:1fr}.stages{grid-template-columns:repeat(2,minmax(0,1fr))}.promises{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-links{display:none}.theme{margin-left:auto}}
+@media (max-width:640px){.nav-in{padding:0 16px}.pt-landing{padding:12px 16px 80px}
+.tr{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 12px}
+.tr>:nth-child(2),.tr>:nth-child(3),.tr>:nth-child(6){display:none}.tr .bars{grid-column:1/-1}.tr.head .bars{display:none}
+.stages,.grid,.grid-2{grid-template-columns:1fr}.code pre,pre.out{padding:16px}.cta{flex-direction:column;align-items:flex-start}details.fold{padding:0 14px}}
+</style></head><body>
+<header class="nav"><div class="nav-in">
+<a class="brand" href="#top"><svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_reach">
+<path d="M6 44 A38 38 0 0 1 44 6" fill="none" stroke="var(--pt-logo-fin)" stroke-width="2.4" stroke-dasharray="3.2 3.6" stroke-linecap="round"/>
+<path d="M4 46 H24" stroke="var(--pt-logo-body)" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
+<circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><span>robot_reach</span></a>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="https://github.com/zacharyyamaoka/robot_reach">GitHub</a></nav>
+<button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
+</div></header>
+<main class="pt-landing" id="top">
+
+<section class="hero">
+<div class="hero-copy">
+<p class="eyebrow">Robot kinematics · open source, MIT</p>
+<h1 class="wordmark"><svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_reach">
+<path d="M6 44 A38 38 0 0 1 44 6" fill="none" stroke="var(--pt-logo-fin)" stroke-width="2.4" stroke-dasharray="3.2 3.6" stroke-linecap="round"/>
+<path d="M4 46 H24" stroke="var(--pt-logo-body)" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
+<circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><span>robot_reach</span></h1>
+<p class="lead">A robot description in; FK, IK and the workspace they reach out. Sample it, place the robot, pick its ready pose. Any number of joints, live in viser.</p>
+<p class="sub">Load a RobotDescription, a URDF or your own two functions. robot_reach maps where the tool can go and with how much
+of the pose, keeps every IK solution it finds, re-checks each one, and lets you sample targets from the workspace you trust.
+Then use it: sample poses from named regions (top down, hemisphere, dexterous, your own), find where to mount the base so it
+covers a workspace, and pick a ready or rest pose by weighted criteria. Compute once, save plain arrays, click around in
+viser while Python recomputes.</p>
+<div class="actions">
+<a class="btn primary" href="#happy-path">Quickstart</a>
+<a class="btn" href="#viewer">See the viewer</a>
+<a class="btn" href="#placement">Place a robot</a>
+<a class="btn" href="#ready">Ready poses</a>
+<a class="btn" href="https://github.com/zacharyyamaoka/robot_reach">GitHub</a>
+</div>
+</div>
+<div class="hero-stage">
+<video autoplay muted loop playsinline controls poster="media/hero-poster.jpg"><source src="media/hero.mp4" type="video/mp4">
+<img src="media/hero.gif" alt="the viewer, recorded"></video>
+<p class="legend"><span class="sw"><i style="background:rgb(68,1,84)"></i><b>reachable</b>&nbsp;position only</span><span class="sw"><i style="background:rgb(49,104,141)"></i><b>top-down</b>&nbsp;straight down, any yaw</span><span class="sw"><i style="background:rgb(55,183,119)"></i><b>hemisphere</b>&nbsp;any approach in the lower hemisphere</span><span class="sw"><i style="background:rgb(253,231,37)"></i><b>dexterous</b>&nbsp;every orientation</span></p>
+<p class="caption">Recorded from the running viewer in headless Chrome, real mouse clicks, 2× speed: the UR5e's workspace, a point
+clicked and its IK solutions stepped through, the workspace levels, a cut, then the five-bar and its joint space.
+<a href="media/hero.gif">GIF</a></p>
+</div>
+</section>
+
+<section id="happy-path">
+<div class="section-head"><h2>Load a robot, get its workspace, sample it, place it</h2>
+<p>Kinematics is the centre: an arm is its forward and inverse kinematics. Everything else (the workspace, the
+joint-space maps, the viewer) is computed from those two functions.</p></div>
+<ol class="stages">
+<li><a href="#quick"><span class="n">1</span><strong>Load a robot</strong><p>A <code>RobotDescription</code>, a URDF, or your own <code>fk(q)</code> and <code>ik(T)</code> as batched numpy. Numeric multi-seed IK when there is no closed form.</p></a></li>
+<li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>rr.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
+<li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p><code>result.workspace()</code> has named, nested regions; narrow one to a zone and an IK configuration and draw poses, each with the joint angles that reach it.</p></a></li>
+<li><a href="#placement"><span class="n">4</span><strong>Place it</strong><p><code>placement.optimise</code>: the base pose (any of x, y, z, roll, pitch, yaw free) that covers the most of a box, under the workspace kind you need.</p></a></li>
+</ol>
+<div class="quick" id="quick" style="margin-top:24px">
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">robot_reach</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rr</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.placement</span><span class="w"> </span><span class="kn">import</span> <span class="n">Param</span><span class="p">,</span> <span class="n">ReachGrid</span><span class="p">,</span> <span class="n">WorkBox</span><span class="p">,</span> <span class="n">optimise</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.robots</span><span class="w"> </span><span class="kn">import</span> <span class="n">ur5e</span>
+
+<span class="c1"># 1. Load a robot: its kinematics are FK + IK (or rr.urdf.arm_from_description(description, "tool"))</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">analyze</span><span class="p">(</span><span class="n">ur5e</span><span class="p">())</span>
+<span class="n">result</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"out/quickstart_ur5e"</span><span class="p">)</span>  <span class="c1"># plain npz + json; rr.load("out/quickstart_ur5e").display() opens it live in viser</span>
+
+<span class="c1"># 2. Its workspace: named regions, nested, every IK answer already re-checked by FK</span>
+<span class="n">ws</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">workspace</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">name</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">region</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">region</span> <span class="ow">in</span> <span class="n">ws</span><span class="o">.</span><span class="n">regions</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span> <span class="s2">"grid points"</span><span class="p">)</span>
+
+<span class="c1"># 3. Sample: poses the arm reaches, with the joint angles that reach them</span>
+<span class="n">belt</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">Box</span><span class="p">(</span><span class="n">center</span><span class="o">=</span><span class="p">(</span><span class="mf">0.45</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">),</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">0.30</span><span class="p">,</span> <span class="mf">0.40</span><span class="p">,</span> <span class="mf">0.10</span><span class="p">))</span>
+<span class="n">picks</span> <span class="o">=</span> <span class="n">ws</span><span class="o">.</span><span class="n">top_down</span><span class="o">.</span><span class="n">inside</span><span class="p">(</span><span class="n">belt</span><span class="p">)</span><span class="o">.</span><span class="n">only</span><span class="p">(</span><span class="n">elbow</span><span class="o">=</span><span class="s2">"up"</span><span class="p">)</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"target (m):"</span><span class="p">,</span> <span class="n">picks</span><span class="o">.</span><span class="n">pose</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="s2">"| q (deg):"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">picks</span><span class="o">.</span><span class="n">q</span><span class="p">[</span><span class="n">i</span><span class="p">])</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span>
+          <span class="s2">"|"</span><span class="p">,</span> <span class="n">picks</span><span class="o">.</span><span class="n">configuration_name</span><span class="p">(</span><span class="n">i</span><span class="p">))</span>
+
+<span class="c1"># 4. Place it: the base pose that covers the most of a box-shaped workspace, top down</span>
+<span class="n">box</span> <span class="o">=</span> <span class="n">WorkBox</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">0.60</span><span class="p">,</span> <span class="mf">0.40</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">),</span> <span class="n">center</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.10</span><span class="p">))</span>
+<span class="n">search</span> <span class="o">=</span> <span class="n">optimise</span><span class="p">(</span><span class="n">ReachGrid</span><span class="o">.</span><span class="n">from_result</span><span class="p">(</span><span class="n">result</span><span class="p">),</span> <span class="n">box</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"top_down"</span><span class="p">,</span> <span class="n">secondary</span><span class="o">=</span><span class="s2">"highest"</span><span class="p">,</span>
+                  <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">"x"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">),</span> <span class="s2">"y"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">),</span> <span class="s2">"z"</span><span class="p">:</span> <span class="n">Param</span><span class="o">.</span><span class="n">free</span><span class="p">(</span><span class="o">-</span><span class="mf">0.8</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">)})</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"best base:"</span><span class="p">,</span> <span class="n">search</span><span class="o">.</span><span class="n">best</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>
+</code></pre></div>
+<pre class="out"><code>{&#x27;full&#x27;: 4224, &#x27;reachable&#x27;: 3153, &#x27;top_down&#x27;: 2538, &#x27;hemisphere&#x27;: 1409, &#x27;dexterous&#x27;: 1270} grid points
+target (m): [0.522 0.009 0.06 ] | q (deg): [ 166.2  -55.9  120.7 -154.8  -90.    76.2] | shoulder back · elbow up · wrist J5−
+target (m): [0.416 0.114 0.06 ] | q (deg): [177.4 -48.2 102.8  35.4  90.  -32.6] | shoulder back · elbow up · wrist J5+
+target (m): [ 0.311 -0.097  0.06 ] | q (deg): [   6.9 -123.5 -122.1  155.6  -90.   -23.1] | shoulder front · elbow up · wrist J5−
+best base: covers 100.0 % (585/585) · base x -39 y -381 z +627 mm · roll +0° pitch +0° yaw +0° · margin 0.76 · arm clear of the belt plane</code></pre>
+<p class="footnote">That output is <code>site/quickstart.py</code> run as shown. Install from GitHub (robot_reach is not on PyPI yet; its one dependency, robot-msgs, is) and open the example robots in the viewer:</p>
+<div class="code"><span class="lang">bash</span><pre><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"robot-reach[viz] @ git+https://github.com/zacharyyamaoka/robot_reach"</span>
+python<span class="w"> </span>-m<span class="w"> </span>robot_reach<span class="w"> </span>examples
+</code></pre></div>
+</div>
+</section>
+
+<section id="any-dof">
+<div class="section-head"><h2>Any DOF, one call</h2>
+<p>The same <code>rr.analyze(arm)</code> on five arms, from a single pendulum to a six-joint UR5e. <strong>Verified</strong>
+counts joint solutions that passed every check; the bar splits each grid by level. 187,440 target poses on the UR5e, 610,440 verified joint solutions.</p></div>
+<div class="table" role="table" aria-label="The same analyze() on five arms"><div class="tr head" role="row"><span role="columnheader">Robot</span><span role="columnheader" class="num">Grid</span><span role="columnheader" class="num" title="IK configurations per target (elbow up / down, wrist flip …)">IK&nbsp;cfg</span><span role="columnheader" class="num">Verified</span><span role="columnheader" class="bars">Grid points by level</span><span role="columnheader" class="num">Compute</span></div><div class="tr" role="row"><span class="name" role="cell"><strong>Pendulum</strong><small>1 joint · position</small></span><span class="num" role="cell">–</span><span class="num" role="cell">1</span><span class="num" role="cell">–</span><span class="bars none" role="cell">a curve, not a volume: the FK cloud is the workspace</span><span class="num dim" role="cell">0.1 s</span></div><div class="tr" role="row"><span class="name" role="cell"><strong>RR arm</strong><small>2 joints · position</small></span><span class="num" role="cell">1,266</span><span class="num" role="cell">2</span><span class="num strong" role="cell">516</span><span class="bars" role="cell" title="368 of 1,266 grid points reachable"><i style="width:29.07%;background:rgb(68,1,84)" title="reachable: 368 points"></i></span><span class="num dim" role="cell">0.1 s</span></div><div class="tr" role="row"><span class="name" role="cell"><strong>Five-bar (closed chain)</strong><small>2 joints · position</small></span><span class="num" role="cell">1,142</span><span class="num" role="cell">4</span><span class="num strong" role="cell">1,348</span><span class="bars" role="cell" title="745 of 1,142 grid points reachable"><i style="width:65.24%;background:rgb(68,1,84)" title="reachable: 745 points"></i></span><span class="num dim" role="cell">0.1 s</span></div><div class="tr" role="row"><span class="name" role="cell"><strong>3-joint shoulder</strong><small>3 joints · position</small></span><span class="num" role="cell">3,847</span><span class="num" role="cell">4</span><span class="num strong" role="cell">2,548</span><span class="bars" role="cell" title="1,056 of 3,847 grid points reachable"><i style="width:27.45%;background:rgb(68,1,84)" title="reachable: 1,056 points"></i></span><span class="num dim" role="cell">1.0 s</span></div><div class="tr" role="row"><span class="name" role="cell"><strong>UR5e</strong><small>6 joints · full pose</small></span><span class="num" role="cell">1,420<small>× 132</small></span><span class="num" role="cell">8</span><span class="num strong" role="cell">610,440</span><span class="bars" role="cell" title="928 of 1,420 grid points reachable"><i style="width:11.62%;background:rgb(68,1,84)" title="reachable: 165 points"></i><i style="width:25.21%;background:rgb(49,104,141)" title="top-down: 358 points"></i><i style="width:2.46%;background:rgb(55,183,119)" title="hemisphere: 35 points"></i><i style="width:26.06%;background:rgb(253,231,37)" title="dexterous: 370 points"></i></span><span class="num dim" role="cell">18.5 s</span></div></div>
+<div class="footnote"><p class="legend"><span class="sw"><i style="background:rgb(68,1,84)"></i><b>reachable</b>&nbsp;position only</span><span class="sw"><i style="background:rgb(49,104,141)"></i><b>top-down</b>&nbsp;straight down, any yaw</span><span class="sw"><i style="background:rgb(55,183,119)"></i><b>hemisphere</b>&nbsp;any approach in the lower hemisphere</span><span class="sw"><i style="background:rgb(253,231,37)"></i><b>dexterous</b>&nbsp;every orientation</span></p>
+<p>Levels count how much of the pose the arm controls at a point; position-only arms stop at the first. Numbers are the saved
+results the viewer below loads.</p></div>
+</section>
+
+<section id="viewer">
+<div class="section-head"><h2>Live insight in viser</h2>
+<p>The result is plain arrays on disk; the viewer draws them and its Python backend recomputes as you click:
+map a dragged box finer, check every orientation at one point, jog the arm and watch its status and torque.</p></div>
+<div class="grid"><figure class="shot"><a href="media/01-ur5e-workspace.jpg"><img src="media/01-ur5e-workspace.jpg" alt="The UR5e&#x27;s workspace, coloured by level: how much of the pose the arm controls at each point." loading="lazy"></a><figcaption>The UR5e's workspace, coloured by level: how much of the pose the arm controls at each point.</figcaption></figure><figure class="shot"><a href="media/02-clicked.jpg"><img src="media/02-clicked.jpg" alt="Click a point: the arm is posed at a working IK solution there, re-checked by FK." loading="lazy"></a><figcaption>Click a point: the arm is posed at a working IK solution there, re-checked by FK.</figcaption></figure><figure class="shot"><a href="media/03-ik-configurations.jpg"><img src="media/03-ik-configurations.jpg" alt="Next ▶ steps through every working orientation and IK configuration at that point." loading="lazy"></a><figcaption><b>Next ▶</b> steps through every working orientation and IK configuration at that point.</figcaption></figure><figure class="shot"><a href="media/04-dexterous.jpg"><img src="media/04-dexterous.jpg" alt="Untick every level but dexterous in the legend: only the points reachable in every sampled orientation remain." loading="lazy"></a><figcaption>Untick every level but <b>dexterous</b> in the legend: only the points reachable in every sampled orientation remain.</figcaption></figure><figure class="shot"><a href="media/05-top-down.jpg"><img src="media/05-top-down.jpg" alt="Untick every level but top-down: the points where the tool can point straight down at any yaw, the picking workspace." loading="lazy"></a><figcaption>Untick every level but <b>top-down</b>: the points where the tool can point straight down at any yaw, the picking workspace.</figcaption></figure><figure class="shot"><a href="media/06-cut.jpg"><img src="media/06-cut.jpg" alt="Cut → y: look inside the shell." loading="lazy"></a><figcaption><b>Cut → y</b>: look inside the shell.</figcaption></figure></div>
+</section>
+
+<section id="joint-space">
+<div class="section-head"><h2>Joint space, with the reason</h2>
+<p>One vocabulary of status codes for every picture: a posture fails for a joint limit, a singularity, a collision, the
+motor torque, or a linkage that cannot close.</p></div>
+<div class="grid"><figure class="shot"><a href="media/fig-pendulum-q1_j1_torque_line.png"><img src="media/fig-pendulum-q1_j1_torque_line.png" alt="One joint: the workspace is a circle, so the picture is the joint line, gravity torque against the motor limit." loading="lazy"></a><figcaption>One joint: the workspace is a circle, so the picture is the joint line, gravity torque against the motor limit.</figcaption></figure><figure class="shot"><a href="media/fig-rr-shoulder_j1_x_elbow_j2_slice.png"><img src="media/fig-rr-shoulder_j1_x_elbow_j2_slice.png" alt="RR arm: joint space coloured by why a posture fails." loading="lazy"></a><figcaption>RR arm: joint space coloured by why a posture fails.</figcaption></figure><figure class="shot"><a href="media/fig-five_bar-motor_left_j1_x_motor_right_j2_slice.png"><img src="media/fig-five_bar-motor_left_j1_x_motor_right_j2_slice.png" alt="Five-bar: the grey island is where the linkage cannot close." loading="lazy"></a><figcaption>Five-bar: the grey island is where the linkage cannot close.</figcaption></figure><figure class="shot"><a href="media/08-five-bar-clicked.jpg"><img src="media/08-five-bar-clicked.jpg" alt="The five-bar in the viewer, a point clicked." loading="lazy"></a><figcaption>The five-bar in the viewer, a point clicked.</figcaption></figure><figure class="shot"><a href="media/fig-shoulder3-shoulder_j2_x_elbow_j3_sweep.png"><img src="media/fig-shoulder3-shoulder_j2_x_elbow_j3_sweep.png" alt="3 joints: a sweep, each cell the fraction of the other joint&#x27;s postures that work." loading="lazy"></a><figcaption>3 joints: a <b>sweep</b>, each cell the fraction of the other joint's postures that work.</figcaption></figure><figure class="shot"><a href="media/10-shoulder3.jpg"><img src="media/10-shoulder3.jpg" alt="The 3-joint shoulder in the viewer." loading="lazy"></a><figcaption>The 3-joint shoulder in the viewer.</figcaption></figure><figure class="shot"><a href="media/fig-ur5e-joint_ranges.png"><img src="media/fig-ur5e-joint_ranges.png" alt="UR5e: each joint&#x27;s limits against the range the working solutions actually use." loading="lazy"></a><figcaption>UR5e: each joint's limits against the range the working solutions actually use.</figcaption></figure><figure class="shot"><a href="media/fig-ur5e-shoulder_lift_j2_x_elbow_j3_sweep.png"><img src="media/fig-ur5e-shoulder_lift_j2_x_elbow_j3_sweep.png" alt="UR5e: shoulder lift × elbow, swept over the other joints." loading="lazy"></a><figcaption>UR5e: shoulder lift × elbow, swept over the other joints.</figcaption></figure></div>
+</section>
+
+<section id="placement">
+<div class="section-head"><h2>Where to put the robot</h2>
+<p>Give a box-shaped workspace (a belt, a bin, a table) and say which of the six base numbers are free. <code>placement.optimise</code>
+searches them against the saved reach map, nothing re-solved, and ranks the options by coverage, then by a secondary preference
+(highest, lowest, most margin). The workspace kind changes the answer a lot: reachable, top down, hemisphere and dexterous are
+judged against the world's down, so a hanging or tilted base is scored on what is top down in the world.</p></div>
+<figure class="feature-video"><video autoplay muted loop playsinline controls preload="metadata" poster="media/placement-poster.jpg"><source src="media/placement-hero.mp4" type="video/mp4"></video><figcaption>The placement viewer on the UR5e URDF, recorded from the running viewer in headless Chrome: <b>Optimise</b> puts the base where it covers a 600 × 400 × 200 mm box, the box widened to 1.7 m, slices stepped through, then the same search for <b>top down</b>.</figcaption></figure>
+<div class="grid grid-2"><figure class="shot"><a href="media/placement-01-optimised.jpg"><img src="media/placement-01-optimised.jpg" alt="Optimised for reachable: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up." loading="lazy"></a><figcaption>Optimised for <b>reachable</b>: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up.</figcaption></figure><figure class="shot"><a href="media/placement-02-wide-gaps.jpg"><img src="media/placement-02-wide-gaps.jpg" alt="Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches." loading="lazy"></a><figcaption>Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches.</figcaption></figure><figure class="shot"><a href="media/placement-04-slice-x.jpg"><img src="media/placement-04-slice-x.jpg" alt="A slice across the box: per layer, the reach map on that plane and the points it misses." loading="lazy"></a><figcaption>A slice across the box: per layer, the reach map on that plane and the points it misses.</figcaption></figure><figure class="shot"><a href="media/placement-06-optimised-top-down.jpg"><img src="media/placement-06-optimised-top-down.jpg" alt="Re-optimised for top down (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up." loading="lazy"></a><figcaption>Re-optimised for <b>top down</b> (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up.</figcaption></figure></div>
+<p class="footnote">Live: <code>python -m robot_reach placement &lt;saved result&gt;</code>. In Python: <code>robot_reach.placement</code>
+(<code>ReachGrid</code>, <code>WorkBox</code>, <code>Param.free / fixed</code>, <code>optimise</code>), with the arm's body kept clear of
+the belt plane by default. For a single height over a belt there is <code>robot_reach.mounting</code>.</p>
+</section>
+
+<section id="ready">
+<div class="section-head"><h2>Ready and rest poses, by weighted criteria</h2>
+<p>A ready pose waits over the work: quick to every item, near them, clear of what passes underneath, out of the camera's view,
+cheap to hold. Candidates are measured once into a table, so scoring is pure and fast and the weights and item height are
+sliders. The pick becomes a robot_msgs <code>NamedPose</code>.</p></div>
+<figure class="feature-video"><video autoplay muted loop playsinline controls preload="metadata" poster="media/ready-poster.jpg"><source src="media/ready-hero.mp4" type="video/mp4"></video><figcaption>The ready-pose viewer on a UR5e + Robotiq 2F-85 beside a belt under an overhead camera, recorded 2026-12-01 from the running viewer: weights and item height as sliders, ranks stepped through, the <b>rest</b> preset, colour by the camera's view.</figcaption></figure>
+<div class="grid grid-2"><figure class="shot"><a href="media/ready-01-ready.jpg"><img src="media/ready-01-ready.jpg" alt="Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time." loading="lazy"></a><figcaption>Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time.</figcaption></figure><figure class="shot"><a href="media/ready-02-tall-items.jpg"><img src="media/ready-02-tall-items.jpg" alt="Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up)." loading="lazy"></a><figcaption>Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up).</figcaption></figure><figure class="shot"><a href="media/ready-04-rest.jpg"><img src="media/ready-04-rest.jpg" alt="The rest preset: a different weighting, a pose that holds itself with the least torque, out of the way." loading="lazy"></a><figcaption>The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way.</figcaption></figure><figure class="shot"><a href="media/ready-05-colour-camera.jpg"><img src="media/ready-05-colour-camera.jpg" alt="Colour by out of the camera&#x27;s view: how much of the belt each pose hides from the overhead camera." loading="lazy"></a><figcaption>Colour by <b>out of the camera's view</b>: how much of the belt each pose hides from the overhead camera.</figcaption></figure></div>
+<p class="footnote">Live: <code>python -m robot_reach ready ur5e_belt</code> (needs the UR5e and Robotiq 2F-85 URDFs). In Python:
+<code>robot_reach.ready.ready_pose(arm, zone, camera, "ready")</code>; for gates, a Pareto set and a NamedPose-ready record,
+<code>robot_reach.goals.solve(study, PoseGoal(...))</code>.</p>
+</section>
+
+<section class="promises">
+<div class="promise"><strong>It never trusts a solver's OK</strong><p>Every IK answer is re-checked from the maths (joint limits, the FK round trip, duplicates, torque, singularity), and the collision reasons your FK or IK return are kept. A lazy solver cannot overclaim.</p></div>
+<div class="promise"><strong>It computes once</strong><p>The result log is npz + JSON, no pickle. A viewer, a notebook or another package reads the same numbers; nothing recomputes to look.</p></div>
+<div class="promise"><strong>It never guesses an extent</strong><p>The FK cloud bounds the grid, so even a pendulum whose workspace is a circle gets the right picture, and a planar arm's grid collapses onto its plane.</p></div>
+</section>
+
+<section id="example">
+<div class="section-head"><h2>Worked example, executed</h2>
+<p>Every cell ran as shown; the outputs are the real ones: an arm from two functions, any DOF, a saved UR5e map queried the
+way a downstream package would, a conveyor belt, a URDF, robot_msgs, someone else's viser scene. Download
+<a href="reach_worked_example.ipynb">the notebook</a> or <a href="reach_worked_example.py">the script</a>; it runs against a
+checkout of the <a href="https://github.com/zacharyyamaoka/robot_reach">repository</a>.</p></div>
+<details class="fold"><summary>Show all 15 cells and their output</summary><div class="doc"><div class="code"><span class="lang">python</span><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">robot_reach</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rr</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach</span><span class="w"> </span><span class="kn">import</span> <span class="n">Code</span>
+
+<span class="n">np</span><span class="o">.</span><span class="n">set_printoptions</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">suppress</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">REPO</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"/home/bam/robot_reach"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"robot_reach exports:"</span><span class="p">,</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">rr</span><span class="o">.</span><span class="n">__all__</span><span class="p">))</span>
+</code></pre></div>
+<pre class="out"><code>robot_reach exports: Arm, ArmMesh, Box, Code, CODE_COLORS, CODE_LABELS, FKCloud, JointMap, JointRanges, LEVEL_NAMES, OrientationSet, ReachMap, fk_cloud, joint_map, joint_ranges, reach_map, ReachResult, analyze, load</code></pre>
+<div class="nb-md"><h2>1. An arm is two batched functions</h2>
+<p>A planar 2R arm (shoulder + elbow, link lengths 0.30 m and 0.25 m). FK maps <code>(N, dof)</code> joint
+angles to <code>(N, 4, 4)</code> poses. IK maps <code>(N, 4, 4)</code> targets to <strong>every</strong> branch, <code>(N, S, dof)</code>, with
+a <code>Code</code> per branch. Here S = 2: elbow up and elbow down. <code>task="position"</code> says the arm is only
+asked to match the position, never a false orientation promise.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">L1</span><span class="p">,</span> <span class="n">L2</span> <span class="o">=</span> <span class="mf">0.30</span><span class="p">,</span> <span class="mf">0.25</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">fk_2r</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""(N, 2) rad -&gt; (N, 4, 4) base-&gt;tool, the arm in the x-z plane."""</span>
+    <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">q</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">q</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">q</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="n">T</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tile</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">4</span><span class="p">),</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">),</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+    <span class="n">T</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">L1</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">+</span> <span class="n">L2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+    <span class="n">T</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">L1</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">+</span> <span class="n">L2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">T</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">ik_2r</span><span class="p">(</span><span class="n">T</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""(N, 4, 4) -&gt; (q (N, 2, 2), code (N, 2)): both elbow branches, a Code each."""</span>
+    <span class="n">x</span><span class="p">,</span> <span class="n">z</span> <span class="o">=</span> <span class="n">T</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="n">T</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+    <span class="n">c2</span> <span class="o">=</span> <span class="p">(</span><span class="n">x</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">z</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">L1</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">L2</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">L1</span> <span class="o">*</span> <span class="n">L2</span><span class="p">)</span>
+    <span class="n">reachable</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">c2</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">1.0</span>
+    <span class="n">q</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">T</span><span class="p">),</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">reachable</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">Code</span><span class="o">.</span><span class="n">OK</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">Code</span><span class="o">.</span><span class="n">NO_SOLUTION</span><span class="p">))[:,</span> <span class="kc">None</span><span class="p">]</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">branch</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">((</span><span class="o">+</span><span class="mf">1.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">)):</span>
+        <span class="n">q2</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arccos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">c2</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">))</span>
+        <span class="n">q1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">x</span><span class="p">)</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">L2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">q2</span><span class="p">),</span> <span class="n">L1</span> <span class="o">+</span> <span class="n">L2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">q2</span><span class="p">))</span>
+        <span class="n">q</span><span class="p">[:,</span> <span class="n">branch</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">q1</span><span class="p">,</span> <span class="n">q2</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">q</span><span class="p">,</span> <span class="n">code</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+
+
+<span class="n">arm</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">Arm</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"my_2r"</span><span class="p">,</span>
+    <span class="n">joint_names</span><span class="o">=</span><span class="p">(</span><span class="s2">"shoulder"</span><span class="p">,</span> <span class="s2">"elbow"</span><span class="p">),</span>
+    <span class="n">lower</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">([</span><span class="o">-</span><span class="mf">10.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">150.0</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
+    <span class="n">upper</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">([</span><span class="mf">190.0</span><span class="p">,</span> <span class="mf">150.0</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
+    <span class="n">fk</span><span class="o">=</span><span class="n">fk_2r</span><span class="p">,</span>
+    <span class="n">ik</span><span class="o">=</span><span class="n">ik_2r</span><span class="p">,</span>
+    <span class="n">task</span><span class="o">=</span><span class="s2">"position"</span><span class="p">,</span>
+    <span class="n">plane</span><span class="o">=</span><span class="p">((</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">),</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)),</span>  <span class="c1"># a planar arm: grids collapse onto its plane</span>
+<span class="p">)</span>
+
+<span class="n">q</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">([[</span><span class="mf">30.0</span><span class="p">,</span> <span class="mf">45.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">90.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">60.0</span><span class="p">]])</span>
+<span class="n">T</span><span class="p">,</span> <span class="n">ok</span> <span class="o">=</span> <span class="n">arm</span><span class="o">.</span><span class="n">forward</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"FK tool positions (m):</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">T</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="s2">"ok:"</span><span class="p">,</span> <span class="n">ok</span><span class="p">)</span>
+<span class="n">q_all</span><span class="p">,</span> <span class="n">codes</span> <span class="o">=</span> <span class="n">arm</span><span class="o">.</span><span class="n">inverse</span><span class="p">(</span><span class="n">T</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"IK, every branch (deg):</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">q_all</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"codes:"</span><span class="p">,</span> <span class="p">[[</span><span class="n">Code</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">c</span><span class="p">))</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">row</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">codes</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"manipulability at q:"</span><span class="p">,</span> <span class="n">arm</span><span class="o">.</span><span class="n">manipulability</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>
+</code></pre></div>
+<pre class="out"><code>FK tool positions (m):
+ [[0.325 0.    0.391]
+ [0.217 0.    0.425]] ok: [ True  True]
+IK, every branch (deg):
+ [[[ 30.     45.   ]
+  [ 70.687 -45.   ]]
+
+ [[ 36.009  60.   ]
+  [ 90.    -60.   ]]]
+codes: [[&#x27;OK&#x27;, &#x27;OK&#x27;], [&#x27;OK&#x27;, &#x27;OK&#x27;]]
+manipulability at q: [0.053 0.065]</code></pre>
+<div class="nb-md"><p>The library never trusts a solver's OK. <code>arm.check(q)</code> applies the checks it can do itself
+(joint limits, the FK round trip, collision, torque, singularity), and the reach map runs the
+same checks on every IK branch. Below, a posture outside the shoulder limit and one at the
+fully stretched singularity.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">probe</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">([[</span><span class="mf">30.0</span><span class="p">,</span> <span class="mf">45.0</span><span class="p">],</span> <span class="p">[</span><span class="o">-</span><span class="mf">60.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">60.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]])</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">Code</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">c</span><span class="p">))</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">arm</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">probe</span><span class="p">,</span> <span class="n">singular_tol</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)])</span>
+</code></pre></div>
+<pre class="out"><code>[&#x27;OK&#x27;, &#x27;JOINT_LIMIT&#x27;, &#x27;OK&#x27;]</code></pre>
+<div class="nb-md"><h2>2. Analyze it: compute once</h2>
+<p><code>rr.analyze()</code> runs four things and returns one <code>ReachResult</code>:
+the <strong>FK cloud</strong> (sample joints, run FK; bounds the grid so nobody guesses an extent),
+the <strong>reach map</strong> (IK at every grid point x orientation, every branch kept),
+the <strong>joint maps</strong> (the 2R picture for joint pairs) and the <strong>joint ranges</strong> (limits vs what the
+working solutions actually use).</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">t</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">analyze</span><span class="p">(</span><span class="n">arm</span><span class="p">,</span> <span class="n">floor_z</span><span class="o">=-</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"analyze: </span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">t</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> s"</span><span class="p">)</span>
+<span class="n">s</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">summary</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"arm"</span><span class="p">,</span> <span class="s2">"dof"</span><span class="p">,</span> <span class="s2">"task"</span><span class="p">,</span> <span class="s2">"fk_samples"</span><span class="p">)})</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"reach:"</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="s2">"reach"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"joint maps:"</span><span class="p">,</span> <span class="p">[(</span><span class="n">m</span><span class="p">[</span><span class="s2">"axes"</span><span class="p">],</span> <span class="n">m</span><span class="p">[</span><span class="s2">"mode"</span><span class="p">],</span> <span class="n">m</span><span class="p">[</span><span class="s2">"ok_fraction"</span><span class="p">])</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">s</span><span class="p">[</span><span class="s2">"joint_maps"</span><span class="p">]])</span>
+</code></pre></div>
+<pre class="out"><code>analyze: 0.19 s
+{&#x27;arm&#x27;: &#x27;my_2r&#x27;, &#x27;dof&#x27;: 2, &#x27;task&#x27;: &#x27;position&#x27;, &#x27;fk_samples&#x27;: 19881}
+reach: {&#x27;positions&#x27;: 1312, &#x27;orientations&#x27;: 1, &#x27;ik_branches&#x27;: 2, &#x27;targets&#x27;: 1312, &#x27;ok_solutions&#x27;: 1016, &#x27;branch_codes&#x27;: {&#x27;OK&#x27;: 1016, &#x27;NO_SOLUTION&#x27;: 536, &#x27;JOINT_LIMIT&#x27;: 822, &#x27;COLLISION&#x27;: 250}, &#x27;points_by_level&#x27;: {&#x27;3&#x27;: 616, &#x27;4&#x27;: 0, &#x27;5&#x27;: 0, &#x27;6&#x27;: 0}, &#x27;max_solutions_at_one_pose&#x27;: 2}
+joint maps: [([&#x27;shoulder&#x27;, &#x27;elbow&#x27;], &#x27;slice&#x27;, 0.8205)]</code></pre>
+<div class="nb-md"><p>The result log is plain files: <code>result.json</code> plus compressed npz, no pickle. A viewer, a report,
+this notebook or another package reads the same numbers; nothing recomputes to look.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">folder</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">REPO</span> <span class="o">/</span> <span class="s2">"out"</span> <span class="o">/</span> <span class="s2">"notebook_my_2r"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">folder</span><span class="o">.</span><span class="n">iterdir</span><span class="p">()))</span>
+<span class="n">again</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="n">rebuild_arm</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"reloaded positions:"</span><span class="p">,</span> <span class="n">again</span><span class="o">.</span><span class="n">reach</span><span class="o">.</span><span class="n">n_positions</span><span class="p">,</span> <span class="s2">"| arm rebuilt:"</span><span class="p">,</span> <span class="n">again</span><span class="o">.</span><span class="n">arm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span>
+      <span class="s2">"(a hand-written arm has no factory; the built-ins do)"</span><span class="p">)</span>
+</code></pre></div>
+<pre class="out"><code>[&#x27;cloud.npz&#x27;, &#x27;joint_maps.npz&#x27;, &#x27;reach.reach.npz&#x27;, &#x27;result.json&#x27;]
+reloaded positions: 1312 | arm rebuilt: False (a hand-written arm has no factory; the built-ins do)</code></pre>
+<div class="nb-md"><h2>3. Any DOF: the built-in arms</h2>
+<p>1-DOF pendulum, 2-DOF RR, 2-DOF five-bar (a closed chain whose FK can fail), 3-DOF shoulder and
+6-DOF UR5e. The same call on each. The UR5e (about 20 s) is loaded from its saved result in the
+next section instead of recomputed here.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.robots</span><span class="w"> </span><span class="kn">import</span> <span class="n">five_bar</span><span class="p">,</span> <span class="n">pendulum</span><span class="p">,</span> <span class="n">rr</span> <span class="k">as</span> <span class="n">rr_arm</span><span class="p">,</span> <span class="n">shoulder3</span>  <span class="c1"># noqa: E402</span>
+
+<span class="k">for</span> <span class="n">factory</span> <span class="ow">in</span> <span class="p">(</span><span class="n">pendulum</span><span class="p">,</span> <span class="n">rr_arm</span><span class="p">,</span> <span class="n">five_bar</span><span class="p">,</span> <span class="n">shoulder3</span><span class="p">):</span>
+    <span class="n">a</span> <span class="o">=</span> <span class="n">factory</span><span class="p">()</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">res</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">analyze</span><span class="p">(</span><span class="n">a</span><span class="p">)</span>
+    <span class="n">dt</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">reach</span>
+    <span class="k">if</span> <span class="n">r</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">name</span><span class="si">:</span><span class="s2">9s</span><span class="si">}</span><span class="s2"> dof=</span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">dof</span><span class="si">}</span><span class="s2"> no grid (its workspace is a curve: see the FK cloud) </span><span class="si">{</span><span class="n">dt</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2"> s"</span><span class="p">)</span>
+        <span class="k">continue</span>
+    <span class="n">lv</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">levels</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">name</span><span class="si">:</span><span class="s2">9s</span><span class="si">}</span><span class="s2"> dof=</span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">dof</span><span class="si">}</span><span class="s2"> branches=</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">n_branches</span><span class="si">}</span><span class="s2"> grid=</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">n_positions</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"reachable=</span><span class="si">{</span><span class="p">(</span><span class="n">lv</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2"> OK branches=</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">sol_index</span><span class="p">)</span><span class="si">:</span><span class="s2">6d</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">dt</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2"> s"</span><span class="p">)</span>
+</code></pre></div>
+<pre class="out"><code>pendulum  dof=1 no grid (its workspace is a curve: see the FK cloud)  0.01 s
+rr        dof=2 branches=2 grid= 1476 reachable=  444 OK branches=   592  0.13 s
+five_bar  dof=2 branches=4 grid= 1517 reachable=  745 OK branches=  1348  0.25 s
+shoulder3 dof=3 branches=4 grid= 5776 reachable= 1413 OK branches=  3231  2.68 s</code></pre>
+<div class="nb-md"><h2>4. A downstream consumer: query a saved UR5e map</h2>
+<p><code>rr.load()</code> reads the result log and rebuilds the arm from its recorded factory, so the live FK
+is back too. The <code>ReachMap</code> is the thing a downstream package reads:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Shape</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>positions</code></td>
+<td>(P, 3)</td>
+<td>grid points, arm base frame, m</td>
+</tr>
+<tr>
+<td><code>orientations.R</code></td>
+<td>(O, 3, 3)</td>
+<td>one orientation set shared by every point</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>(P, O, S)</td>
+<td>final <code>Code</code> per IK branch</td>
+</tr>
+<tr>
+<td><code>levels()</code></td>
+<td>(P,)</td>
+<td>pose DOF controlled at each point: 0, 3, 4, 5, 6</td>
+</tr>
+<tr>
+<td><code>workspace(kind)</code></td>
+<td>(P,) bool</td>
+<td><code>reachable</code>, <code>four_dof</code>, <code>hemisphere</code>, <code>dexterous</code></td>
+</tr>
+<tr>
+<td><code>solutions(p)</code></td>
+<td>list</td>
+<td>every OK <code>(orientation, branch, q)</code> at point p</td>
+</tr>
+<tr>
+<td><code>target(p, o)</code></td>
+<td>(4, 4)</td>
+<td>the pose a solution reaches</td>
+</tr>
+<tr>
+<td><code>joint_solutions</code></td>
+<td>(P, O, dof)</td>
+<td>first OK branch per pose (bam_reach v1's field)</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">ur</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">REPO</span> <span class="o">/</span> <span class="s2">"out"</span> <span class="o">/</span> <span class="s2">"ur5e"</span><span class="p">)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">ur</span><span class="o">.</span><span class="n">reach</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">arm_name</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">n_positions</span><span class="si">}</span><span class="s2"> points x </span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">n_orientations</span><span class="si">}</span><span class="s2"> orientations x </span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">n_branches</span><span class="si">}</span><span class="s2"> branches"</span><span class="p">)</span>
+<span class="n">lv</span> <span class="o">=</span> <span class="n">m</span><span class="o">.</span><span class="n">levels</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">level</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">rr</span><span class="o">.</span><span class="n">LEVEL_NAMES</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  level </span><span class="si">{</span><span class="n">level</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">12s</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="p">(</span><span class="n">lv</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">level</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2"> points"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"branch codes:"</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="n">code_counts</span><span class="p">())</span>
+</code></pre></div>
+<pre class="out"><code>ur5e: 6859 points x 132 orientations x 8 branches
+  level 0 unreachable   4904 points
+  level 3 reachable      559 points
+  level 4 4-DOF          569 points
+  level 5 hemisphere     128 points
+  level 6 dexterous      699 points
+branch codes: {&#x27;OK&#x27;: 1006878, &#x27;NO_SOLUTION&#x27;: 5168736, &#x27;SINGULAR&#x27;: 3420, &#x27;COLLISION&#x27;: 1064070}</code></pre>
+<div class="nb-md"><p>Sampling a workspace: the points of the hemisphere workspace (every approach within 90 deg of
+straight down, every roll), five of them at random. Today this is three lines of numpy over the
+map; a <code>.sample()</code> helper is one of the proposals for the next API, not something that exists yet.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">hemi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">workspace</span><span class="p">(</span><span class="s2">"hemisphere"</span><span class="p">))</span>
+<span class="n">picks</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">hemi</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="n">replace</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"hemisphere workspace: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">hemi</span><span class="p">)</span><span class="si">}</span><span class="s2"> points; five picks (m):</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="n">positions</span><span class="p">[</span><span class="n">picks</span><span class="p">])</span>
+</code></pre></div>
+<pre class="out"><code>hemisphere workspace: 827 points; five picks (m):
+ [[ 0.205 -0.308  0.06 ]
+ [-0.006  0.326  0.8  ]
+ [-0.323  0.431  0.06 ]
+ [-0.218 -0.414  0.694]
+ [ 0.416 -0.097  0.483]]</code></pre>
+<div class="nb-md"><p>Every IK branch at one point, and the round-trip check done by hand: FK of each stored solution
+lands back on its target.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">p</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">picks</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<span class="n">sols</span> <span class="o">=</span> <span class="n">m</span><span class="o">.</span><span class="n">solutions</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"point </span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="s2"> at </span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">positions</span><span class="p">[</span><span class="n">p</span><span class="p">]</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">sols</span><span class="p">)</span><span class="si">}</span><span class="s2"> OK (orientation, branch) solutions"</span><span class="p">)</span>
+<span class="n">o</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">q_sol</span> <span class="o">=</span> <span class="n">sols</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"first: orientation </span><span class="si">{</span><span class="n">o</span><span class="si">}</span><span class="s2">, branch </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">, q (deg) = </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">q_sol</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">T_fk</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">ur</span><span class="o">.</span><span class="n">arm</span><span class="o">.</span><span class="n">forward</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">s</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">sols</span><span class="p">]))</span>
+<span class="n">T_target</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">m</span><span class="o">.</span><span class="n">target</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">sols</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"max FK(IK) position error over all </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">sols</span><span class="p">)</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">T_fk</span><span class="p">[:,</span><span class="w"> </span><span class="p">:</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">T_target</span><span class="p">[:,</span><span class="w"> </span><span class="p">:</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">])</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2"> m"</span><span class="p">)</span>
+<span class="n">n_here</span> <span class="o">=</span> <span class="n">m</span><span class="o">.</span><span class="n">n_solutions</span><span class="p">[</span><span class="n">p</span><span class="p">][</span><span class="n">m</span><span class="o">.</span><span class="n">n_solutions</span><span class="p">[</span><span class="n">p</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"orientations here by number of OK IK branches:"</span><span class="p">,</span> <span class="p">{</span><span class="nb">int</span><span class="p">(</span><span class="n">k</span><span class="p">):</span> <span class="nb">int</span><span class="p">((</span><span class="n">n_here</span> <span class="o">==</span> <span class="n">k</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">n_here</span><span class="p">)})</span>
+</code></pre></div>
+<pre class="out"><code>point 4093 at [ 0.205 -0.308  0.06 ]: 264 OK (orientation, branch) solutions
+first: orientation 0, branch 0, q (deg) = [102.521 -53.139 114.146  28.993  90.     12.521]
+max FK(IK) position error over all 264: 6.51e-08 m
+orientations here by number of OK IK branches: {2: 48, 4: 42}</code></pre>
+<div class="nb-md"><h2>5. Over a conveyor belt</h2>
+<p>The use case that motivated the downstream question: which points over the belt can be picked
+straight down at any yaw (4-DOF), and which with any approach in the hemisphere? A <code>Box</code> marks
+the belt's pick volume in the arm base frame.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">belt</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">Box</span><span class="p">(</span><span class="n">center</span><span class="o">=</span><span class="p">(</span><span class="mf">0.60</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.15</span><span class="p">),</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">0.50</span><span class="p">,</span> <span class="mf">0.80</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">))</span>  <span class="c1"># x 0.35-0.85 m, z 0.05-0.25 m</span>
+<span class="n">inside</span> <span class="o">=</span> <span class="n">belt</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">positions</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"reachable"</span><span class="p">,</span> <span class="s2">"four_dof"</span><span class="p">,</span> <span class="s2">"hemisphere"</span><span class="p">,</span> <span class="s2">"dexterous"</span><span class="p">):</span>
+    <span class="n">w</span> <span class="o">=</span> <span class="n">m</span><span class="o">.</span><span class="n">workspace</span><span class="p">(</span><span class="n">kind</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">inside</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">kind</span><span class="si">:</span><span class="s2">10s</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">w</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">inside</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> grid points over the belt"</span><span class="p">)</span>
+</code></pre></div>
+<pre class="out"><code>  reachable   70 of 70 grid points over the belt
+  four_dof    70 of 70 grid points over the belt
+  hemisphere  42 of 70 grid points over the belt
+  dexterous   21 of 70 grid points over the belt</code></pre>
+<div class="nb-md"><p>The grid step here is the saved map's (about 0.11 m). For a finer look at just that volume, map
+the box itself: same arm, same orientation set, a 5 cm grid.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="n">t</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="n">fine</span> <span class="o">=</span> <span class="n">rr</span><span class="o">.</span><span class="n">reach_map</span><span class="p">(</span><span class="n">ur</span><span class="o">.</span><span class="n">arm</span><span class="p">,</span> <span class="n">belt</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="mf">0.05</span><span class="p">),</span> <span class="n">rr</span><span class="o">.</span><span class="n">OrientationSet</span><span class="o">.</span><span class="n">sample</span><span class="p">(),</span> <span class="n">floor_z</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"belt box at 5 cm: </span><span class="si">{</span><span class="n">fine</span><span class="o">.</span><span class="n">n_positions</span><span class="si">}</span><span class="s2"> points in </span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">t</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> s"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"four_dof"</span><span class="p">,</span> <span class="s2">"hemisphere"</span><span class="p">,</span> <span class="s2">"dexterous"</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">kind</span><span class="si">:</span><span class="s2">10s</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">fine</span><span class="o">.</span><span class="n">workspace</span><span class="p">(</span><span class="n">kind</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">:</span><span class="s2">6.1%</span><span class="si">}</span><span class="s2"> of the belt volume"</span><span class="p">)</span>
+</code></pre></div>
+<pre class="out"><code>belt box at 5 cm: 935 points in 3.9 s
+  four_dof    98.5% of the belt volume
+  hemisphere  66.1% of the belt volume
+  dexterous   51.0% of the belt volume</code></pre>
+<div class="nb-md"><h2>6. From a URDF or a RobotDescription</h2>
+<p>FK comes from the URDF (stdlib XML + numpy: revolute, continuous, prismatic, mimic). With no
+analytic IK, a batched damped-least-squares IK runs from several seeds and keeps the distinct
+branches. A bam <code>RobotDescription</code> goes in through <code>arm_from_description</code>, which only calls its
+<code>to_urdf_string()</code>, so robot_reach never imports the description package.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.urdf</span><span class="w"> </span><span class="kn">import</span> <span class="n">analyze_chains</span><span class="p">,</span> <span class="n">arm_from_description</span><span class="p">,</span> <span class="n">arm_from_urdf</span><span class="p">,</span> <span class="n">chains</span>  <span class="c1"># noqa: E402</span>
+
+<span class="n">URDF</span> <span class="o">=</span> <span class="s2">"""&lt;robot name="yaw_rr"&gt;</span>
+<span class="s2">  &lt;link name="base"/&gt;&lt;link name="l1"/&gt;&lt;link name="l2"/&gt;&lt;link name="l3"/&gt;&lt;link name="tool"/&gt;</span>
+<span class="s2">  &lt;joint name="J1" type="revolute"&gt;&lt;parent link="base"/&gt;&lt;child link="l1"/&gt;</span>
+<span class="s2">    &lt;origin xyz="0 0 0.10"/&gt;&lt;axis xyz="0 0 1"/&gt;&lt;limit lower="-2.9" upper="2.9" effort="5" velocity="3"/&gt;&lt;/joint&gt;</span>
+<span class="s2">  &lt;joint name="J2" type="revolute"&gt;&lt;parent link="l1"/&gt;&lt;child link="l2"/&gt;</span>
+<span class="s2">    &lt;origin xyz="0 0 0"/&gt;&lt;axis xyz="0 -1 0"/&gt;&lt;limit lower="-0.3" upper="3.4" effort="5" velocity="3"/&gt;&lt;/joint&gt;</span>
+<span class="s2">  &lt;joint name="J3" type="revolute"&gt;&lt;parent link="l2"/&gt;&lt;child link="l3"/&gt;</span>
+<span class="s2">    &lt;origin xyz="0.30 0 0"/&gt;&lt;axis xyz="0 -1 0"/&gt;&lt;limit lower="-2.6" upper="2.6" effort="5" velocity="3"/&gt;&lt;/joint&gt;</span>
+<span class="s2">  &lt;joint name="tool_fixed" type="fixed"&gt;&lt;parent link="l3"/&gt;&lt;child link="tool"/&gt;&lt;origin xyz="0.25 0 0"/&gt;&lt;/joint&gt;</span>
+<span class="s2">&lt;/robot&gt;"""</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"chains:"</span><span class="p">,</span> <span class="n">chains</span><span class="p">(</span><span class="n">URDF</span><span class="p">))</span>
+<span class="n">urdf_arm</span> <span class="o">=</span> <span class="n">arm_from_urdf</span><span class="p">(</span><span class="n">URDF</span><span class="p">,</span> <span class="s2">"tool"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">urdf_arm</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">urdf_arm</span><span class="o">.</span><span class="n">joint_names</span><span class="p">,</span> <span class="s2">"task:"</span><span class="p">,</span> <span class="n">urdf_arm</span><span class="o">.</span><span class="n">task</span><span class="p">)</span>
+<span class="n">T</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">urdf_arm</span><span class="o">.</span><span class="n">forward</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">([[</span><span class="mf">20.0</span><span class="p">,</span> <span class="mf">60.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">60.0</span><span class="p">]]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"FK at (20, 60, -60) deg:"</span><span class="p">,</span> <span class="n">T</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+<span class="n">q_ik</span><span class="p">,</span> <span class="n">c_ik</span> <span class="o">=</span> <span class="n">urdf_arm</span><span class="o">.</span><span class="n">inverse</span><span class="p">(</span><span class="n">T</span><span class="p">)</span>
+<span class="n">good</span> <span class="o">=</span> <span class="n">c_ik</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">Code</span><span class="o">.</span><span class="n">OK</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"numeric IK: </span><span class="si">{</span><span class="n">good</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> distinct OK branches (deg):</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">q_ik</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">good</span><span class="p">]))</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TinyDescription</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Stands in for a bam RobotDescription: robot_reach only calls to_urdf_string()."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">to_urdf_string</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">provenance</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">URDF</span>
+
+
+<span class="n">t</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="n">per_chain</span> <span class="o">=</span> <span class="n">analyze_chains</span><span class="p">(</span><span class="n">TinyDescription</span><span class="p">(),</span> <span class="n">floor_z</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">res</span> <span class="ow">in</span> <span class="n">per_chain</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">lv</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">reach</span><span class="o">.</span><span class="n">levels</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">res</span><span class="o">.</span><span class="n">reach</span><span class="o">.</span><span class="n">n_positions</span><span class="si">}</span><span class="s2"> grid points, </span><span class="si">{</span><span class="p">(</span><span class="n">lv</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> reachable, "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">t</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"same arm via arm_from_description:"</span><span class="p">,</span> <span class="n">arm_from_description</span><span class="p">(</span><span class="n">TinyDescription</span><span class="p">(),</span> <span class="s2">"tool"</span><span class="p">)</span><span class="o">.</span><span class="n">joint_names</span><span class="p">)</span>
+</code></pre></div>
+<pre class="out"><code>chains: [(&#x27;base&#x27;, &#x27;tool&#x27;, 3)]
+yaw_rr:tool (&#x27;J1&#x27;, &#x27;J2&#x27;, &#x27;J3&#x27;) task: position
+FK at (20, 60, -60) deg: [0.376 0.137 0.36 ]
+numeric IK: 4 distinct OK branches (deg):
+ [[  20.       6.009   60.   ]
+ [  20.      60.     -60.   ]
+ [-160.     120.      60.   ]
+ [-160.     173.991  -60.   ]]
+tool (3 DOF): 2002 grid points, 585 reachable, 4.7 s
+same arm via arm_from_description: (&#x27;J1&#x27;, &#x27;J2&#x27;, &#x27;J3&#x27;)</code></pre>
+<div class="nb-md"><h2>7. Out to robot_msgs</h2>
+<p>What crosses a package boundary today. robot_reach's own outputs are numpy arrays and its result
+log; it hands robot_msgs types at two seams:</p>
+<ul>
+<li><strong><code>NamedPose</code></strong> (<code>robot_msgs.manipulation</code>): the rest-pose solver's pick becomes one
+  (<code>goals.to_named_pose(record)</code>), and <code>rest.named_poses()</code> reads a robot_msgs named-poses JSON.</li>
+<li><strong>rotation helpers</strong> (<code>robot_msgs.geometry.rotations.quat_from_matrix</code>, <code>xyzw_to_wxyz</code>): the
+  viewers pose meshes with them.</li>
+</ul>
+<p>A consumer that wants messages for a reach solution builds them from the arrays: a 4x4 target is
+a <code>Pose</code>, a joint vector is a <code>JointState</code>, a chosen solution is a <code>NamedPose</code>. These three lines
+are consumer code, not a robot_reach function (a typed downstream API is in the proposals).</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">from</span><span class="w"> </span><span class="nn">robot_msgs.geometry</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pose</span>  <span class="c1"># noqa: E402</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_msgs.manipulation</span><span class="w"> </span><span class="kn">import</span> <span class="n">NamedPose</span><span class="p">,</span> <span class="n">named_poses_from_json</span><span class="p">,</span> <span class="n">named_poses_to_json</span>  <span class="c1"># noqa: E402</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_msgs.sensor</span><span class="w"> </span><span class="kn">import</span> <span class="n">JointState</span>  <span class="c1"># noqa: E402</span>
+
+<span class="n">pose</span> <span class="o">=</span> <span class="n">Pose</span><span class="o">.</span><span class="n">from_matrix</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">target</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">o</span><span class="p">))</span>
+<span class="n">state</span> <span class="o">=</span> <span class="n">JointState</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">joint_names</span><span class="p">,</span> <span class="n">position</span><span class="o">=</span><span class="n">q_sol</span><span class="p">)</span>
+<span class="n">named</span> <span class="o">=</span> <span class="n">NamedPose</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"belt_hover"</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"arm"</span><span class="p">,</span> <span class="n">joint_names</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">joint_names</span><span class="p">,</span> <span class="n">positions</span><span class="o">=</span><span class="n">q_sol</span><span class="p">,</span>
+                  <span class="n">description</span><span class="o">=</span><span class="s2">"A hemisphere-workspace point picked from the UR5e reach map."</span><span class="p">,</span>
+                  <span class="n">why</span><span class="o">=</span><span class="sa">f</span><span class="s2">"reach map point </span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="s2">, orientation </span><span class="si">{</span><span class="n">o</span><span class="si">}</span><span class="s2">, IK branch </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pose</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
+<span class="n">text</span> <span class="o">=</span> <span class="n">named_poses_to_json</span><span class="p">([</span><span class="n">named</span><span class="p">],</span> <span class="n">robot</span><span class="o">=</span><span class="s2">"ur5e"</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="s2">"robot_reach worked example"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"round trip:"</span><span class="p">,</span> <span class="n">named_poses_from_json</span><span class="p">(</span><span class="n">text</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"digest"</span><span class="p">,</span> <span class="n">named</span><span class="o">.</span><span class="n">digest</span><span class="p">())</span>
+</code></pre></div>
+<pre class="out"><code>Pose(position=Point(x=0.2050015277152354, y=-0.3082360630441163, z=0.05989070513369671), orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0))
+JointState(name=(&#x27;shoulder_pan&#x27;, &#x27;shoulder_lift&#x27;, &#x27;elbow&#x27;, &#x27;wrist_1&#x27;, &#x27;wrist_2&#x27;, &#x27;wrist_3&#x27;), position=[ 1.7893, -0.9274,  1.9922,  0.506 ,  1.5708,  0.2185])
+round trip: belt_hover digest 5a323e02c41c146f</code></pre>
+<div class="nb-md"><p>The other direction: a named-poses file goes into the rest-pose tools, which check each pose
+against the arm (joint names, limits) before measuring it.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.rest</span><span class="w"> </span><span class="kn">import</span> <span class="n">named_poses</span>  <span class="c1"># noqa: E402</span>
+
+<span class="n">poses_file</span> <span class="o">=</span> <span class="n">REPO</span> <span class="o">/</span> <span class="s2">"out"</span> <span class="o">/</span> <span class="s2">"notebook_named_poses.json"</span>
+<span class="n">poses_file</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+<span class="n">choices</span> <span class="o">=</span> <span class="n">named_poses</span><span class="p">(</span><span class="n">poses_file</span><span class="p">,</span> <span class="n">ur</span><span class="o">.</span><span class="n">arm</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([(</span><span class="n">c</span><span class="o">.</span><span class="n">label</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">rad2deg</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">q</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">choices</span><span class="p">])</span>
+</code></pre></div>
+<pre class="out"><code>[(&#x27;belt_hover&#x27;, [102.5, -53.1, 114.1, 29.0, 90.0, 12.5])]</code></pre>
+<div class="nb-md"><h2>8. Into someone else's viser scene</h2>
+<p><code>add_reach_map</code> draws a reach map under any frame of a host's viser scene (a RobotDescription
+viewer, a facility layout), so it moves when the robot is placed. It imports nothing from viser
+and works on viser 1.0.16 and 1.1.1.</p></div>
+<div class="code"><span class="lang">python</span><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">viser</span>  <span class="c1"># noqa: E402</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">robot_reach.overlay</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_reach_map</span>  <span class="c1"># noqa: E402</span>
+
+<span class="n">server</span> <span class="o">=</span> <span class="n">viser</span><span class="o">.</span><span class="n">ViserServer</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s2">"127.0.0.1"</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="mi">8120</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">scene</span><span class="o">.</span><span class="n">add_frame</span><span class="p">(</span><span class="s2">"/cell/robot_1"</span><span class="p">,</span> <span class="n">position</span><span class="o">=</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">),</span> <span class="n">show_axes</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">overlay</span> <span class="o">=</span> <span class="n">add_reach_map</span><span class="p">(</span><span class="n">server</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">parent_frame</span><span class="o">=</span><span class="s2">"/cell/robot_1"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"reachable"</span><span class="p">,</span> <span class="s2">"four_dof"</span><span class="p">,</span> <span class="s2">"hemisphere"</span><span class="p">,</span> <span class="s2">"dexterous"</span><span class="p">):</span>
+        <span class="n">overlay</span><span class="o">.</span><span class="n">kind</span> <span class="o">=</span> <span class="n">kind</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"overlay kind=</span><span class="si">{</span><span class="n">overlay</span><span class="o">.</span><span class="n">kind</span><span class="si">:</span><span class="s2">10s</span><span class="si">}</span><span class="s2"> visible=</span><span class="si">{</span><span class="n">overlay</span><span class="o">.</span><span class="n">visible</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">overlay</span><span class="o">.</span><span class="n">visible</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"hidden:"</span><span class="p">,</span> <span class="ow">not</span> <span class="n">overlay</span><span class="o">.</span><span class="n">visible</span><span class="p">)</span>
+<span class="k">finally</span><span class="p">:</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">stop</span><span class="p">()</span>
+</code></pre></div>
+<pre class="out"><code>╭──────────────── viser ────────────────╮
+│             ╷                         │
+│   HTTP      │ http://127.0.0.1:8120   │
+│   Websocket │ ws://127.0.0.1:8120     │
+│             ╵                         │
+╰───────────────────────────────────────╯
+overlay kind=reachable  visible=True
+overlay kind=four_dof   visible=True
+overlay kind=hemisphere visible=True
+overlay kind=dexterous  visible=True
+hidden: True
+(viser) Server stopped</code></pre>
+<div class="nb-md"><h2>9. The viewer</h2>
+<p>Not run here (it serves until Ctrl-C). Each line is a whole command:</p>
+<pre><code class="language-bash">uv run --project /home/bam/robot_reach --extra viz python -m robot_reach examples
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach urdf /abs/path/robot.urdf --floor 0.0
+uv run --project /home/bam/robot_reach --extra viz python -m robot_reach rest shoulder3 --solve
+</code></pre>
+<p>In Python: <code>rr.load("out/ur5e").display()</code>. Click a voxel to put the arm there; <strong>Next ▶</strong> walks
+every (orientation, IK branch) that works at that point; <strong>Cut</strong>, <strong>Blob</strong>, <strong>Jog</strong> and <strong>Ask
+here</strong> (Compute box, Drop POI) compute live in the Python backend.</p></div></div></details>
+</section>
+
+<section id="api">
+<div class="section-head"><h2>API</h2>
+<p>What exists on <code>main</code> today, rendered from <code>docs/api.md</code>. A typed downstream API is being proposed
+separately (<code>docs/proposals/</code>); it is not code yet.</p></div>
+<details class="fold"><summary>Show the API reference</summary><div class="doc"><p>Kinematics in, workspace out. An arm is its <strong>forward kinematics (FK)</strong> and <strong>inverse kinematics (IK)</strong>,
+passed in as pure batched numpy functions, or built from a URDF / <code>RobotDescription</code>. <code>rr.analyze()</code>
+computes once where the arm can go and which postures work, with one status code for every "why not".
+The result is plain arrays on disk; the viser viewer shows it and recomputes on demand in its Python
+backend; anything downstream reads the same arrays.</p>
+<p>This page describes the API <strong>as it is on <code>main</code></strong> (2026-11-24). The worked example runs every call
+below: <a href="reach_worked_example.py"><code>notebooks/reach_worked_example.py</code></a> (executed copy:
+<code>reach_worked_example.ipynb</code>). What a typed downstream API could look like next is in
+<code>docs/proposals/</code> and section G of <code>reports/reach-proposals-2026-11-23.html</code>; those are proposals, not code.</p>
+<pre><code class="language-text"> RobotDescription ─to_urdf_string()─┐
+ URDF file / XML ───────────────────┼─&gt; arm_from_urdf ─┐
+ your fk(q), ik(T) ─────────────────┴──────────────────┴─&gt; Arm ──&gt; analyze() ──&gt; ReachResult ──save()──&gt; folder
+                                                                                    │                     │
+                                                         display() (viser) &lt;────────┤        load() &lt;─────┘
+                                                         add_reach_map(server) &lt;────┤
+                                                         downstream: ReachMap arrays┘ (levels, workspace, solutions)
+</code></pre>
+<h3>1. In: an <code>Arm</code></h3>
+<pre><code class="language-python">import robot_reach as rr
+
+arm = rr.Arm(
+    name=&quot;my_arm&quot;,
+    joint_names=(&quot;q1&quot;, &quot;q2&quot;, &quot;q3&quot;),
+    lower=(-3.0, -1.0, -2.5),          # rad (m for prismatic)
+    upper=(3.0, 2.0, 2.5),
+    fk=my_fk,                          # (N, dof) -&gt; (N, 4, 4), or ((N, 4, 4), ok (N,)) / ((N, 4, 4), code (N,))
+    ik=my_ik,                          # (N, 4, 4) -&gt; (q (N, S, dof), code (N, S)): EVERY IK solution, a Code each
+    task=&quot;position&quot;,                   # &quot;pose&quot; (6-DOF) | &quot;axis&quot; (5-DOF, roll free) | &quot;position&quot;
+)
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Shape / type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fk</code></td>
+<td><code>(N, dof) -&gt; (N, 4, 4)</code></td>
+<td>base-&gt;tool pose; the tool's +Z is the approach axis; may also return a <code>Code</code> per posture (<code>SELF_COLLISION</code>, <code>FK_FAIL</code>, ...)</td>
+</tr>
+<tr>
+<td><code>ik</code></td>
+<td><code>(N, 4, 4) -&gt; (q (N, S, dof), code (N, S))</code></td>
+<td>all S IK solutions (2 for an elbow, 8 for a UR); unused slot = <code>Code.PAD</code>; a collision is a code here</td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td><code>"pose" \| "axis" \| "position"</code></td>
+<td>what part of a target the arm is asked to match; no false 6-DOF claim</td>
+</tr>
+<tr>
+<td><code>skeleton</code></td>
+<td><code>(N, dof) -&gt; (N, K, 3)</code></td>
+<td>points to draw the arm</td>
+</tr>
+<tr>
+<td><code>mass_points</code>, <code>masses</code>, <code>torque_limits</code></td>
+<td><code>(N, dof) -&gt; (N, M, 3)</code>, kg, N·m</td>
+<td>static gravity torque vs motor limit</td>
+</tr>
+<tr>
+<td><code>collision</code></td>
+<td><code>(N, dof) -&gt; (N,)</code> bool or <code>Code</code></td>
+<td>optional thin adapter for a separate checker, folded into the codes; None = not checked here</td>
+</tr>
+<tr>
+<td><code>configurations</code></td>
+<td><code>IKConfigurations</code></td>
+<td>the questions that name the IK solutions (UR: shoulder × elbow × wrist) and <code>tag(q)</code> answering them from a posture</td>
+</tr>
+<tr>
+<td><code>singular</code></td>
+<td><code>(N, dof) -&gt; (N,)</code> bool</td>
+<td>a mechanism's own singularity test (a five-bar's)</td>
+</tr>
+<tr>
+<td><code>plane</code></td>
+<td>point, normal</td>
+<td>a planar arm; grids collapse onto it</td>
+</tr>
+<tr>
+<td><code>meshes</code>, <code>mesh_poses</code></td>
+<td><code>ArmMesh</code> parts, <code>(N, dof) -&gt; (N, M, 4, 4)</code></td>
+<td>posed geometry for clearance and footprint</td>
+</tr>
+<tr>
+<td><code>velocity_limits</code>, <code>acceleration_limits</code>, <code>friction</code></td>
+<td>per joint</td>
+<td>readiness (time to a pose) and the limp rest</td>
+</tr>
+<tr>
+<td><code>meta["home"]</code>, <code>meta["factory"]</code></td>
+<td></td>
+<td>home posture; the recipe <code>load()</code> uses to rebuild the arm</td>
+</tr>
+</tbody>
+</table>
+<p>Convenience: <code>rr.Arm.from_scalar(name, joints, lower, upper, fk, ik)</code> wraps one-pose-at-a-time
+functions (<code>fk(q) -&gt; 4x4</code>, <code>ik(T) -&gt; [q, ...]</code>).</p>
+<p>Methods every consumer can call on an <code>Arm</code>: <code>forward(q) -&gt; (T, ok)</code>, <code>inverse(T) -&gt; (q, code)</code>
+(both chunked), <code>check(q, floor_z=, singular_tol=) -&gt; code</code>, <code>jacobian(q)</code> (N, 6, dof),
+<code>manipulability(q)</code>, <code>gravity_torque(q)</code>, <code>surface(q)</code>, <code>within_limits(q)</code>, <code>dof</code>, <code>limits</code>.</p>
+<p><strong>The library re-checks what it can from the maths alone</strong>: joint limits (trying the ±2π twin of revolute
+joints), the FK round trip, duplicate solutions, torque and singularity. A lazy solver cannot overclaim.</p>
+<p><strong>Collision is reported by your FK/IK</strong>, never computed here: return <code>Code.SELF_COLLISION</code>,
+<code>Code.ENVIRONMENT_COLLISION</code> (or <code>Code.COLLISION</code>) per IK solution or per FK posture and every view
+enumerates and colours it. <code>analyze(floor_z=)</code> is only a convenience floor for toy arms.</p>
+<p><strong>The tool frame is whatever your FK/IK return</strong>: reach is measured for it (add a gripper's TCP to the
+chain and the map is the fingers'). One serial chain per <code>Arm</code> today; multiple chains are a planned
+extension (each its own <code>Arm</code> until then).</p>
+<h3>Built-in arms (<code>robot_reach.robots</code>)</h3>
+<p><code>pendulum()</code> 1-DOF · <code>rr()</code> 2-DOF · <code>five_bar()</code> 2-DOF closed chain · <code>shoulder3()</code> 3-DOF ·
+<code>ur5e()</code> 6-DOF closed-form IK, 8 IK solutions named by <code>configurations</code>. No floor: the UR arms are in free space.</p>
+<h3>From a URDF or a RobotDescription (<code>robot_reach.urdf</code>)</h3>
+<pre><code class="language-python">from robot_reach.urdf import analyze_chains, arm_from_description, arm_from_urdf, chains
+
+chains(desc)                                  # [(base, tip, dof), ...]; desc = path, URDF XML, or a description
+arm = arm_from_urdf(&quot;/abs/robot.urdf&quot;, &quot;tool0&quot;)
+arm = arm_from_description(desc, &quot;tool0&quot;)     # duck-typed: only calls desc.to_urdf_string()
+results = analyze_chains(desc, floor_z=0.0)   # {&quot;tool0 (6 DOF)&quot;: ReachResult, ...}
+</code></pre>
+<p>FK from stdlib XML + numpy (revolute, continuous, prismatic, mimic). With no analytic IK, a batched
+damped-least-squares IK runs from 8 seeds per target and merges duplicates, so several distinct
+branches still come back (the worked example's 3-DOF URDF: 4 branches at one target). Pass <code>ik=</code> when
+you have a closed form; it is several times faster.</p>
+<h3>2. Compute: <code>analyze()</code></h3>
+<pre><code class="language-python">result = rr.analyze(arm)                      # step=, steps_across=, grid_shape=, box=, orientations=, n_fk=, joint_axes=, singular_tol=, seed=, floor_z=
+</code></pre>
+<ol>
+<li><strong>FK cloud</strong> — sample joints, run FK, classify each sample. Works for any DOF (a pendulum's workspace
+   is a circle no grid would hit) and bounds the grid, so nobody guesses an extent.</li>
+<li><strong>Reach map</strong> — the box's lattice kept inside the tightest of box / sphere / cylinder / convex hull
+   (<code>grid_shape="auto"</code>, padded one step; <code>rr.sampling.fit_grid</code>) × one shared <code>OrientationSet</code> (22 approach
+   directions × 6 rolls = 132), IK at every target, every IK solution kept with its final code and its IK
+   configuration. <code>config["settings"]</code> records the step, grid shape, lattice and orientation steps.</li>
+<li><strong>Joint maps</strong> — the 2R picture for joint pairs: <code>slice</code> (others at home) and <code>sweep</code> (others
+   sampled; value = fraction that works). 1-DOF: a line with its gravity torque.</li>
+<li><strong>Joint ranges</strong> — per joint, a 10° histogram of the working solutions' angles, against its limits.</li>
+</ol>
+<p>Lower-level pieces are public too: <code>rr.fk_cloud</code>, <code>rr.reach_map(arm, positions, orientations)</code>,
+<code>rr.joint_map</code>, <code>rr.joint_ranges</code>, <code>rr.Box</code>, <code>rr.OrientationSet.sample(approach=...)</code>.</p>
+<h3>3. Store and reload: the result log</h3>
+<pre><code class="language-python">folder = result.save(&quot;out/ur5e&quot;)              # result.json + reach.reach.npz + cloud.npz + joint_maps.npz
+result = rr.load(&quot;out/ur5e&quot;)                  # the arm is rebuilt from meta[&quot;factory&quot;] when it has one
+result.summary()                              # plain dict: counts, codes, levels, timings
+</code></pre>
+<p>Pickle-free and versioned (<code>schema</code> strings <code>robot_reach.result.vN</code> / <code>robot_reach.reach_map.vN</code>, bumped when the
+layout changes; the examples CLI recomputes a result saved under an older one): readable without the code.</p>
+<h3>4. Out: what a downstream consumer reads</h3>
+<p><code>ReachResult</code> holds <code>reach</code> (a <code>ReachMap</code>, or None for a curve workspace), <code>joint_maps</code>, <code>ranges</code>,
+<code>cloud_q</code> / <code>cloud_p</code> / <code>cloud_code</code>, <code>config</code>, <code>timings</code> and the live <code>arm</code>.</p>
+<p><strong><code>ReachMap</code></strong> — the Cartesian answer:</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Shape</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>positions</code></td>
+<td>(P, 3)</td>
+<td>grid points, arm base frame, m</td>
+</tr>
+<tr>
+<td><code>orientations.R</code></td>
+<td>(O, 3, 3)</td>
+<td>one orientation set shared by every point</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>(P, O, S) int8</td>
+<td>final <code>Code</code> per IK branch</td>
+</tr>
+<tr>
+<td><code>sol_index</code>, <code>sol_q</code></td>
+<td>(K,), (K, dof)</td>
+<td>every OK IK solution: flat index into (P, O, S), and its joints</td>
+</tr>
+<tr>
+<td><code>sol_config</code>, <code>configurations</code></td>
+<td>(K,) uint8, <code>IKConfigurations</code></td>
+<td>each solution's IK configuration (from its posture), and the questions</td>
+</tr>
+<tr>
+<td><code>filtered(allowed)</code></td>
+<td><code>ReachMap</code></td>
+<td>only the allowed IK configurations: <code>m.filtered(m.configurations.allowed(elbow="up"))</code></td>
+</tr>
+<tr>
+<td><code>n_solutions</code></td>
+<td>(P, O)</td>
+<td>count of OK IK solutions</td>
+</tr>
+<tr>
+<td><code>valid_mask</code>, <code>reach_scores</code></td>
+<td>(P, O), (P,)</td>
+<td>bam_reach v1 field names, kept</td>
+</tr>
+<tr>
+<td><code>joint_solutions</code></td>
+<td>(P, O, dof)</td>
+<td>first OK solution per pose, NaN if none (v1's shape; robot_trajectories duck-types it)</td>
+</tr>
+<tr>
+<td><code>levels(threshold=1.0)</code></td>
+<td>(P,)</td>
+<td>workspace level as an int key of <code>LEVEL_NAMES</code>: 0 unreachable, 3 reachable, 4 top-down, 5 hemisphere, 6 dexterous</td>
+</tr>
+<tr>
+<td><code>workspace(kind, threshold=1.0)</code></td>
+<td>(P,) bool</td>
+<td><code>reachable</code> · <code>four_dof</code> (top-down) · <code>hemisphere</code> · <code>dexterous</code></td>
+</tr>
+<tr>
+<td><code>score(kind)</code></td>
+<td>(P,)</td>
+<td>fraction of that kind's orientations reachable</td>
+</tr>
+<tr>
+<td><code>solutions(p)</code></td>
+<td>list</td>
+<td>every OK <code>(orientation index, solver slot, q)</code> at point p (<code>solution_configs(p)</code>: their configurations)</td>
+</tr>
+<tr>
+<td><code>target(p, o)</code></td>
+<td>(4, 4)</td>
+<td>the pose a solution reaches</td>
+</tr>
+<tr>
+<td><code>code_counts()</code></td>
+<td>dict</td>
+<td>branches per code</td>
+</tr>
+</tbody>
+</table>
+<p>Workspaces, by name (<code>rr.LEVEL_NAMES</code>): <strong>reachable</strong> (at least one orientation works) · <strong>top-down</strong>
+(straight down along the approach axis at every yaw) · <strong>hemisphere</strong> (every approach in the hemisphere,
+every roll) · <strong>dexterous</strong> (every sampled orientation). Nested: each includes the next. All four are
+masks over one map.</p>
+<p><strong><code>Code</code></strong> (<code>rr.Code</code>, <code>rr.CODE_LABELS</code>, <code>rr.CODE_COLORS</code>) — one vocabulary for every view:
+<code>OK</code>, <code>NO_SOLUTION</code>, <code>JOINT_LIMIT</code>, <code>SINGULAR</code>, <code>COLLISION</code>, <code>SELF_COLLISION</code>, <code>ENVIRONMENT_COLLISION</code>
+(the three collision codes are returned by your IK/FK; <code>rr.codes.is_collision</code>), <code>TORQUE_LIMIT</code>,
+<code>FK_MISMATCH</code>, <code>FK_FAIL</code> (linkage cannot close), <code>EXCLUDED</code> (a filtered-out IK configuration, in memory
+only), <code>PAD</code> (unused slot).</p>
+<p>Typical downstream queries today are a few lines of numpy over these arrays (worked example §4-5):</p>
+<pre><code class="language-python">m = rr.load(&quot;out/ur5e&quot;).reach
+hemi = np.flatnonzero(m.workspace(&quot;hemisphere&quot;))             # sample a workspace
+p = np.random.default_rng(0).choice(hemi)
+for o, slot, q in m.solutions(p): ...                        # every IK solution there
+belt = rr.Box(center=(0.6, 0, 0.15), size=(0.5, 0.8, 0.2))
+over_belt = belt.contains(m.positions) &amp; m.workspace(&quot;four_dof&quot;)  # top-down pickable over the belt
+fine = rr.reach_map(arm, belt.grid(0.05), rr.OrientationSet.sample())   # finer map of one volume
+</code></pre>
+<h3>4b. The workspace API: regions you sample from (<code>robot_reach.workspace</code>)</h3>
+<p>Zach's pick P1 (proposals round 2, G′), made general underneath (2026-11-24).</p>
+<pre><code class="language-python">ws = result.workspace()                       # ReachableWorkspace(chain, frame, positions, rotations, every checked IK solution)
+ws.dexterous.sample(n, rng)                   # PoseSamples (n,)
+ws.hemisphere.inside(belt).only(elbow=&quot;up&quot;).sample_pairs(n, rng)   # (n, 2)
+ws.regions[&quot;dexterous&quot;] == ws.region(&quot;dexterous&quot;) == ws.dexterous  # attributes are aliases
+ws.regions.register(&quot;belt_pick&quot;, ws.top_down.inside(belt))         # then ws.belt_pick, ws.top_down.belt_pick
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Returns</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ReachResult.workspace(*, frame="base_link", base_xyz=(0,0,0))</code></td>
+<td><code>ReachableWorkspace</code></td>
+<td>also <code>ReachableWorkspace.from_reach_map(m, voxel_size=)</code></td>
+</tr>
+<tr>
+<td><code>ws.regions</code></td>
+<td><code>Regions</code> (Mapping)</td>
+<td><code>[name]</code>, iteration, <code>.register(name, region, *, parent=None)</code>, <code>.parent(name)</code>, <code>.children(name)</code></td>
+</tr>
+<tr>
+<td><code>ws.region(name)</code>, <code>ws.full/.reachable/.top_down/.hemisphere/.dexterous</code>, <code>ws.&lt;registered&gt;</code></td>
+<td><code>WorkspaceRegion</code></td>
+<td>built-ins nest in that order</td>
+</tr>
+<tr>
+<td><code>ws.only(allowed=None, **choices)</code></td>
+<td><code>ReachableWorkspace</code></td>
+<td>same as filtering every region</td>
+</tr>
+<tr>
+<td><code>ws.from_spec(spec)</code></td>
+<td><code>WorkspaceRegion</code></td>
+<td>rebuilds a <code>spec()</code> (box / cylinder zones)</td>
+</tr>
+<tr>
+<td><code>region.inside(zone)</code></td>
+<td>region</td>
+<td>zone = anything with <code>contains(points)</code>: <code>rr.Box</code>, <code>rr.Cylinder</code></td>
+</tr>
+<tr>
+<td><code>region.only(allowed=None, **choices)</code></td>
+<td>region</td>
+<td><code>elbow="up"</code>, <code>wrist=("J5+","J5−")</code>; membership re-judged; unknown question → ValueError</td>
+</tr>
+<tr>
+<td><code>region.within(deg)</code></td>
+<td>region</td>
+<td>only orientations within <code>deg</code> of straight down</td>
+</tr>
+<tr>
+<td><code>region.regions</code>, <code>region.region(name)</code>, <code>region.&lt;sub&gt;</code></td>
+<td>regions</td>
+<td>registered sub-regions, carrying this region's filters</td>
+</tr>
+<tr>
+<td><code>region.sample(n, rng)</code> / <code>.sample_pairs(n, rng, *, same_configuration=True)</code> / <code>.sample_waypoints(n, k, rng, ...)</code></td>
+<td><code>PoseSamples</code></td>
+<td>uniform over poses; k distinct poses per draw</td>
+</tr>
+<tr>
+<td><code>region.contains(points)</code></td>
+<td>(N,) bool</td>
+<td>the grid voxel the point falls in</td>
+</tr>
+<tr>
+<td><code>region.nearest_ok_pose(T, *, m_per_rad=0.1)</code></td>
+<td><code>NearestPose(pose, q, distance_m, angle_deg, configuration)</code></td>
+<td>T is 4x4 or a position</td>
+</tr>
+<tr>
+<td><code>region.spec()</code></td>
+<td>dict (JSON)</td>
+<td>schema <code>robot_reach.region.v1</code></td>
+</tr>
+<tr>
+<td><code>region.to_sampler(*, same_configuration=True)</code></td>
+<td><code>PoseSampler</code></td>
+<td>draw-only; <code>.save(path)</code> / <code>PoseSampler.load(path)</code></td>
+</tr>
+<tr>
+<td><code>region.as_reach_map_like()</code></td>
+<td>namespace</td>
+<td>robot_trajectories' duck type: <code>joint_names, joint_solutions, valid_mask, reach_scores</code></td>
+</tr>
+<tr>
+<td><code>len(region)</code>, <code>.positions</code>, <code>.voxel_mask</code>, <code>.n_solutions</code>, <code>.count_by_configuration()</code></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><code>PoseSamples</code>: <code>pose (...,4,4)</code>, <code>q (...,dof)</code>, <code>configuration</code>, <code>configuration_name(*i)</code>, and at the edge
+<code>poses()</code> → <code>robot_msgs.geometry.Pose</code> list, <code>joint_states()</code> → <code>robot_msgs.sensor.JointState</code> list.
+One chain is implemented; a workspace records its chain, frame and base placement so a cell of several
+chains can be added without changing the region type.</p>
+<h3>5. Look: viser</h3>
+<pre><code class="language-python">result.display()                              # blocks; the viewer recomputes live in Python
+from robot_reach.overlay import add_reach_map
+overlay = add_reach_map(server, result.reach, parent_frame=&quot;/cell/robot_1&quot;)   # into anyone's viser scene
+overlay.kind = &quot;four_dof&quot;; overlay.update(colormap=&quot;magma&quot;, reverse=True); overlay.visible = False
+</code></pre>
+<p><code>overlay.py</code> imports nothing from viser and works on viser 1.0.16 and 1.1.1. CLI:
+<code>python -m robot_reach examples | urdf &lt;path&gt; | rest &lt;spec&gt; [--solve]</code>.</p>
+<p>In the viewer: a settings card (what the map was computed with; edit → <strong>Compute workspace</strong>), colour by
+workspace / IK solutions / fraction / consistency through a colormap (viridis default) or a traffic light,
+a legend list (click a bin to hide it), <strong>IK configurations</strong> toggles that filter everything, click a
+voxel to put the arm there, <strong>Next ▶</strong> walks every (orientation, IK solution) with its configuration's
+name; <strong>Cut</strong>, <strong>Blob</strong> (voxel surface that keeps holes), <strong>FK cloud</strong>, <strong>Jog</strong> sliders with live code and
+torque, <strong>Ask here</strong> → a box you move and tilt in 3-D (its −Z is the approach) → <strong>Compute box</strong> and
+<strong>Drop POI</strong>; joint ranges as one histogram per joint; show/hide the skeleton.</p>
+<h3>6. Rest and ready poses (<code>robot_reach.rest</code>, <code>robot_reach.goals</code>)</h3>
+<p><code>RestStudy(arm, Scene, motors, gates, criteria).measure(q)</code> → footprint, clearance over a belt and
+holding power; <code>goals.solve(study, PoseGoal(...))</code> → gates, Pareto set, pick, and a NamedPose-ready
+<code>record</code>. See the README's "Find a good ready/rest pose" section.</p>
+<h3 id="msgs">robot_msgs: types used and produced</h3>
+<p>robot_reach's core (FK, IK, the reach map, the result log) speaks <strong>numpy arrays</strong>: 4×4 homogeneous
+poses and joint vectors in radians, SI. It is the shared vocabulary only at these seams today:</p>
+<table>
+<thead>
+<tr>
+<th>robot_msgs name</th>
+<th>Direction</th>
+<th>Where</th>
+<th>What for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manipulation.NamedPose</code></td>
+<td><strong>produced</strong></td>
+<td><code>goals.to_named_pose(record)</code></td>
+<td>a solved rest/ready pose as a saved, digest-stamped joint pose</td>
+</tr>
+<tr>
+<td><code>manipulation.named_poses_from_json</code> (→ <code>NamedPose</code>)</td>
+<td><strong>consumed</strong></td>
+<td><code>rest.named_poses(file, arm)</code>, <code>rest --poses</code></td>
+<td>read a description's named-poses file and check each pose against the arm</td>
+</tr>
+<tr>
+<td><code>geometry.rotations.quat_from_matrix</code>, <code>xyzw_to_wxyz</code></td>
+<td>used</td>
+<td><code>viewer.py</code>, <code>rest_viewer.py</code></td>
+<td>rotation matrix → viser's wxyz quaternion for posing meshes</td>
+</tr>
+</tbody>
+</table>
+<p>Not robot_msgs, but the kinematics input: <strong><code>RobotDescription</code></strong> (bam_robot_descriptions, in bam_ws) is
+duck-typed through <code>to_urdf_string()</code>; robot_reach never imports it.</p>
+<p>A consumer that wants messages for a reach solution builds them from the arrays (worked example §7):
+<code>robot_msgs.geometry.Pose.from_matrix(m.target(p, o))</code>, <code>robot_msgs.sensor.JointState(name=m.joint_names,
+position=q)</code>, <code>robot_msgs.manipulation.NamedPose(...)</code>. <code>PoseSamples.poses()</code> / <code>.joint_states()</code> return <code>Pose</code> / <code>JointState</code> (§4b). Not in robot_msgs yet: a
+<code>manipulation.ReachableWorkspace</code> message holding §4b's arrays, with <code>WorkspaceRegion.spec()</code> as its query data.</p>
+<h3>Run it</h3>
+<pre><code class="language-bash">uv run --project /home/bam/robot_reach --extra viz python /home/bam/robot_reach/notebooks/reach_worked_example.py
+</code></pre></div></details>
+</section>
+
+<section class="cta"><svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_reach">
+<path d="M6 44 A38 38 0 0 1 44 6" fill="none" stroke="var(--pt-logo-fin)" stroke-width="2.4" stroke-dasharray="3.2 3.6" stroke-linecap="round"/>
+<path d="M4 46 H24" stroke="var(--pt-logo-body)" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 44 L22 24 L40 16" fill="none" stroke="var(--pt-logo-body)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="14" cy="44" r="4.2" fill="var(--pt-logo-body)"/><circle cx="22" cy="24" r="3.4" fill="var(--pt-logo-belly)" stroke="var(--pt-logo-body)" stroke-width="2"/>
+<circle cx="44" cy="14.4" r="4.4" fill="var(--pt-logo-fin)"/></svg><p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="https://github.com/zacharyyamaoka/robot_reach">source on GitHub</a>.</p></section>
+</main>
+<footer><a href="https://github.com/zacharyyamaoka/robot_reach">robot_reach</a> · MIT · every number and picture on this page was produced by the code at 5ae5fd2, built 2026-12-06.</footer>
+<script>
+document.querySelector('.theme').addEventListener('click',function(){var r=document.documentElement,dark=r.classList.contains('is-dark');r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('rr-theme',r.dataset.theme)}catch(e){}sync()});
+function sync(){var r=document.documentElement,t=r.dataset.theme;r.classList.toggle('is-dark',t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)}sync();
+</script>
+</body></html>

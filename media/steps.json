@@ -1,0 +1,61 @@
+[
+ {
+  "step": "01-ur5e-workspace",
+  "t": 7.72
+ },
+ {
+  "step": "click",
+  "changed": true,
+  "counter": "1 / 816"
+ },
+ {
+  "step": "02-clicked",
+  "t": 9.35
+ },
+ {
+  "step": "after Next x4",
+  "counter": "5 / 816"
+ },
+ {
+  "step": "03-ik-configurations",
+  "t": 22.75
+ },
+ {
+  "step": "04-dexterous",
+  "t": 27.22
+ },
+ {
+  "step": "05-top-down",
+  "t": 29.96
+ },
+ {
+  "step": "06-cut",
+  "t": 34.21
+ },
+ {
+  "step": "07-five-bar",
+  "t": 38.87
+ },
+ {
+  "step": "08-five-bar-clicked",
+  "t": 41.93
+ },
+ {
+  "step": "09-five-bar-joint-map",
+  "t": 44.19
+ },
+ {
+  "step": "10-shoulder3",
+  "t": 47.66
+ },
+ {
+  "step": "end",
+  "t": 48.26
+ },
+ {
+  "errors": [
+   "Failed to load resource: net::ERR_FILE_NOT_FOUND"
+  ],
+  "skipped": []
+ }
+]
