@@ -12,7 +12,7 @@ use_when = "Sampling points inside a box or sphere, a set of tool orientations (
 
 # Where to read more. github and pypi are required; the rest are what this package has.
 [links]
-github = "https://github.com/zacharyyamaoka/robot_reach/tree/main/packages/robot_geometry_utils"
+github = "https://github.com/zacharyyamaoka/robot_reach"  # its pyproject Repository: the package lives in packages/robot_geometry_utils
 pypi = "https://pypi.org/project/robot-geometry-utils/"
 
 # robot_geometry_utils defines its own two types; it consumes and produces no other package's.

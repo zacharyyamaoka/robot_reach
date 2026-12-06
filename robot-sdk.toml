@@ -14,6 +14,12 @@ github = "https://github.com/zacharyyamaoka/robot_reach"
 pypi = "https://pypi.org/project/robot-reach/"
 site = "https://zacharyyamaoka.github.io/robot_reach/"
 
+[[produces]]
+type = "robot_msgs.manipulation.IKFailure"
+symbols = [
+  "robot_reach.codes.Code.failure",
+]
+
 # PoseSamples.poses() / .joint_states() hand out robot_msgs Pose / JointState but are annotated `-> list`, so the
 # scanner cannot see the type; they are not declared (the lint fails on a declaration it can't verify).
 
