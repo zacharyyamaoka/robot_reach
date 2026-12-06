@@ -98,6 +98,35 @@ the built-in entries of a registry, and the attributes are aliases onto it. Filt
 `within`) return regions; `only` re-judges membership, so a filter never overclaims. Every pose handed out
 is one IK actually solved and the library checked. Details: docs/api.md §4b.
 
+## Named point sets: a dense belt, a drop point, exact poses
+
+```python
+from robot_reach import points
+
+result = reach.analyze(ur5e(), points=[
+    points.lattice("belt", reach.Box(center=(0.70, 0.0, 0.0), size=(0.4, 0.8, 0.2)), step=0.025),  # re-analysed densely
+    points.point("drop_bin", (0.30, -0.45, 0.30)),          # every orientation of the analysis' one set
+    points.pose("pick/01", tool_pose),                      # only its own orientation: all 8 IK solutions, or why not
+])
+result.points["belt"].levels()                              # one ReachMap per named set; "bubble" is result.reach
+result.workspace("belt").top_down.only(elbow="up").sample_pairs(100, rng)
+more = result.with_points(points.point("drop_bin_2", (0.30, 0.45, 0.30)))   # a NEW result (add_points: alias)
+result.save("out/ur5e")                                     # + sets/belt.reach.npz, sets/pick/01.reach.npz, ...
+```
+
+A point set is named positions asked with the analysis' ONE orientation set (a different orientation set is a
+different analysis); a pose is one position with its own single orientation. Every set goes through the same
+re-checks as the bubble (`reach.checked_inverse`). Generators: `points.bubble` (exactly `analyze()`'s grid),
+`lattice`, `point`, `pose` / `poses`, `from_named_poses` (robot_msgs `NamedPose`), `from_interests` (a description's
+points / regions of interest). The viewer's Workspace panel gets one checkbox per set. Why it matters, measured on the
+UR5e: at the edge of reach the coarse bubble's nearest-voxel answer and a dense 25 mm belt disagree on ~5 % of the belt,
+in both directions (`docs/proposals/point_sets.py`).
+
+The point and orientation generators themselves are pure numpy in `robot_reach.generators` (`frames`, `orientations`,
+`points`; importable without the rest of the package's types), and `OrientationSet.from_rotations(R)` turns any
+generator's rotations into a set the engine can level: a level whose orientations the set never tested (a Fibonacci set
+has no exact "down") is reported **not tested**, never claimed. Details: docs/api.md §2b-2c.
+
 ## What you see
 
 **Cartesian.** Grid points (bounded by the FK cloud, so nobody guesses the extent) × one shared

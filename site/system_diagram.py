@@ -93,7 +93,7 @@ class Diagram:
 # calling it rr, which is similar to like rerun ... lets call it import robot_reach as reach").
 OUTER = Diagram(
     name="outer",
-    preamble=("import numpy as np\n\nimport robot_reach as reach\nfrom robot_reach import goals, placement, ready, rest, urdf\n"
+    preamble=("import numpy as np\n\nimport robot_reach as reach\nfrom robot_reach import goals, placement, points, ready, rest, urdf\n"
               ),
     nodes=(
         Node("robot", "RobotDescription", None, "or a .urdf, or your own fk, ik: anything with to_urdf_string()", "outside",
@@ -114,6 +114,14 @@ OUTER = Diagram(
              var="picks"),
         Node("msgs", "Pose · JointState", "robot_msgs.geometry.Pose", "robot_msgs, one per sample", "msg",
              annot="list[Pose]", var="poses"),
+        Node("pointset", "PointSet", "robot_reach.points.PointSet", "named positions × the ONE orientation set; a pose: its own",
+             annot="list[PointSet]", var="sets"),
+        Node("setresult", "ReachResult", "robot_reach.analyze.ReachResult", "+ one ReachMap per named set: result.points[name]",
+             var="result"),
+        Node("moresets", "ReachResult", "robot_reach.analyze.ReachResult", "a NEW result with one more set; the old one untouched",
+             var="more"),
+        Node("setws", "ReachableWorkspace", "robot_reach.workspace.ReachableWorkspace", "any named set as the sampling API",
+             var="belt_ws"),
         Node("grid", "ReachGrid", "robot_reach.placement.ReachGrid", "the saved reach map as a voxel lookup", var="grid"),
         Node("search", "Search", "robot_reach.placement.Search", "every refined option, ranked by coverage", var="search"),
         Node("placement", "Placement", "robot_reach.placement.Placement", "base pose · coverage of the box · describe()",
@@ -156,6 +164,21 @@ OUTER = Diagram(
         ), given=(
             Given("belt", "Box", "reach.Box(center=(0.45, 0.0, 0.05), size=(0.30, 0.40, 0.10))", "robot_reach.sampling.Box",
                   "any zone with contains(points): Box, Cylinder"),
+        )),
+        Lane("Named point sets", "arm", (
+            Edge("arm", "setresult", "analyze(arm, points=sets)", "robot_reach.analyze.analyze", "reach.analyze(arm, points=sets)",
+                 "every set through the one engine, the same orientation set; saved as sets/<name>.reach.npz",
+                 also=("robot_reach.analyze.ReachResult.points", "robot_reach.points.point", "robot_reach.points.bubble",
+                       "robot_reach.points.from_interests", "robot_reach.points.from_named_poses"),
+                 side="pointset"),
+            Edge("setresult", "moresets", ".with_points(set)", "robot_reach.analyze.ReachResult.with_points",
+                 'result.with_points(points.point("drop_bin", (0.30, -0.45, 0.30)))', "add_points is its alias",
+                 also=("robot_reach.analyze.ReachResult.add_points",)),
+            Edge("moresets", "setws", '.workspace("belt")', "robot_reach.analyze.ReachResult.workspace", 'more.workspace("belt")',
+                 "the belt's own voxel; .top_down.sample(n, rng) as above"),
+        ), given=(
+            Given("sets", "list[PointSet]", '[points.lattice("belt", belt, step=0.025), points.pose("pick/01", tool_pose)]',
+                  "robot_reach.points.lattice", "generators: lattice, point, pose, bubble, from_interests, from_named_poses"),
         )),
         Lane("Place the base", "result", (
             Edge("result", "grid", "ReachGrid.from_result(result)", "robot_reach.placement.ReachGrid.from_result",
@@ -227,9 +250,10 @@ INNER = Diagram(
                  also=("robot_reach.sampling.FKCloud.points",)),
             Edge("positions", "map", "reach_map(arm, positions, orientations)", "robot_reach.reach.reach_map",
                  "reach_map(arm, positions, orientations)",
-                 "arm.inverse(T) at every target, every IK solution kept, then re-checked: "
+                 "checked_inverse(arm, T) at every target: every IK solution kept, then re-checked: "
                  "joint limits, FK round trip, duplicates, collision, torque, singular",
-                 also=("robot_reach.arm.Arm.inverse", "robot_reach.arm.Arm.forward_codes", "robot_reach.reach.ReachMap.levels"),
+                 also=("robot_reach.arm.Arm.inverse", "robot_reach.arm.Arm.forward_codes", "robot_reach.reach.ReachMap.levels",
+                       "robot_reach.reach.checked_inverse"),
                  side="orientations"),
         ), given=(
             Given("orientations", "OrientationSet", "OrientationSet.sample()", "robot_reach.orientations.OrientationSet.sample",

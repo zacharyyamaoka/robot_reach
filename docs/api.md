@@ -6,7 +6,8 @@ computes once where the arm can go and which postures work, with one status code
 The result is plain arrays on disk; the viser viewer shows it and recomputes on demand in its Python
 backend; anything downstream reads the same arrays.
 
-This page describes the API **as it is on `main`** (2026-11-24). The worked example runs every call
+This page describes the API **as it is on `main`** (2026-12-06: named point sets, `robot_reach.generators`, the
+"not tested" level and `checked_inverse` landed). The worked example runs every call
 below: [`notebooks/reach_worked_example.py`](../notebooks/reach_worked_example.py) (executed copy:
 `reach_worked_example.ipynb`). What a typed downstream API could look like next is in
 `docs/proposals/` and section G of `reports/reach-proposals-2026-11-23.html`; those are proposals, not code.
@@ -108,15 +109,82 @@ result = reach.analyze(arm)                   # step=, steps_across=, grid_shape
 4. **Joint ranges** — per joint, a 10° histogram of the working solutions' angles, against its limits.
 
 Lower-level pieces are public too: `reach.fk_cloud`, `reach.reach_map(arm, positions, orientations)`,
-`reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`.
+`reach.checked_inverse(arm, T)` (one IK call with every re-check: what `reach_map` runs per chunk, and what ready /
+goals call), `reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`,
+`reach.OrientationSet.from_rotations(R, approach)`.
+
+### 2b. Named point sets (`robot_reach.points`)
+
+Generators make points; one analysis checks them all. A `PointSet` is named positions (P, 3) asked with the
+analysis' ONE orientation set; a pose is one position with only its own orientation. Every set goes through the same
+engine and re-checks as the bubble, one `ReachMap` each.
+
+```python
+from robot_reach import points
+
+result = reach.analyze(arm, points=[
+    points.lattice("belt", belt, step=0.025),                 # a region, re-analysed densely (a Box, or pose= for a posed box)
+    points.point("drop_bin", (0.30, -0.45, 0.30)),            # every orientation of the shared set
+    points.pose("pick/01", tool_pose),                        # only its own orientation: OK / a code, every IK solution
+    *points.poses("pick", tool_poses),                        # K poses -> pick/01 ... pick/K, one set each
+    *points.from_named_poses(named_poses, arm),               # robot_msgs NamedPose (a joint one via FK), duck-typed
+    *points.from_interests(description, base_from_world),     # PointOfInterest -> point (as_pose=True: pose), RegionOfInterest -> lattice
+])
+result.points["belt"]                  # ReachMap; result.points["bubble"] is result.reach
+result.point_set("belt").source        # provenance: {"generator": "lattice", "box": ..., "step_m": 0.025}
+result.set_summary("pick/01")          # {"reachable": True, "ik_solutions": 8, "configurations": [...], ...}
+result.workspace("belt")               # ReachableWorkspace at the set's own voxel
+more = result.with_points(points.lattice("belt_fine", belt, step=0.010))   # a NEW result (add_points: alias)
+```
+
+| Name | Returns | Notes |
+|---|---|---|
+| `PointSet(name, positions, source={}, orientations=None)` | | `kind` "points" / "pose", `step`; only a pose (1 position × 1 orientation) carries its own orientations: a different orientation set is a different `analyze(orientations=)` |
+| `points.bubble(arm, *, step=, steps_across=, grid_shape=, box=, n_fk=, seed=)` | `PointSet` "bubble" | exactly `analyze()`'s grid; passed in `points=` it IS the grid |
+| `points.lattice(name, box, step, *, pose=None)` | `PointSet` | `Box.grid(step)`, or the box posed by a 4x4 |
+| `points.point(name, xyz)`, `points.pose(name, T)`, `points.poses(prefix, Ts)` | `PointSet` / list | |
+| `points.from_named_poses(named, arm, prefix="named")`, `points.from_interests(desc, base_from_parent, step=, as_pose=)` | list | duck-typed; robot_reach imports neither type |
+| `analyze(arm, ..., points=[...])` | `ReachResult` | the sets solved after the bubble, same orientation set and tolerances |
+| `ReachResult.points` / `.point_set(name)` / `.set_summary(name)` | dict / `PointSet` / dict | |
+| `ReachResult.with_points(*sets)` (`add_points`) | `ReachResult` | new result, same name replaces; needs the live arm |
+| `ReachResult.workspace(name="bubble")` | `ReachableWorkspace` | |
+
+Names are file paths under `sets/`: letters, digits, `_ - + . space`, `/` groups (`pick/01`).
+
+### 2c. Generators (`robot_reach.generators`)
+
+Pure numpy: arrays in, arrays out; no import outside numpy / math / dataclasses / typing and the folder itself, no
+I/O, clock, global state or writes into arguments (`tests/test_generators.py` checks it with an ast walk that is
+mutation-tested). Every robot_reach caller routes through it; the numbers are bit-identical to before the move
+(golden values frozen from `main` @ ec659fe).
+
+```python
+from robot_reach.generators import frames, orientations, points
+
+belt = points.posed(points.box_lattice((0.4, 0.8, 0.0), step=0.025), belt_pose)                  # (P, 3)
+rings = orientations.tilt_rings(approach=(0, 0, -1), tilt_step_deg=45, max_tilt_deg=90)          # directions, tilt
+R = frames.frames_from_axis(rings.directions, orientations.rolls(6))                             # (D * 6, 3, 3)
+anchors = orientations.view_rotations(300, 12)          # graspnet's grasp anchors (approach in column 0), bit for bit
+reach.OrientationSet.from_rotations(frames.frames_from_axis(-orientations.fibonacci_directions(64), orientations.rolls(6)))
+```
+
+`frames`: `unit`, `frames_from_axis`, `rotations_about_axis`, `rodrigues`, `plane_basis`, `angle_to`, `pose`, `poses` ·
+`orientations`: `tilt_rings`, `rolls`, `rolls_every`, `fibonacci_directions`, `within_angle`, `tilt_and_roll`,
+`view_rotations` · `points`: `box_lattice`, `posed`, `in_box`, `surface_grid`, `in_sphere`, `sphere_lattice`,
+`shell_lattice`, `sphere_surface`, `voxel_keys`, `Shape`, `fit_shapes`, `fit_lattice`. Roll / pitch / yaw matrices
+come from robot_msgs' `euler_to_matrix` (bit-identical), except `urdf.py`, which stays stdlib + numpy.
 
 ## 3. Store and reload: the result log
 
 ```python
-folder = result.save("out/ur5e")              # result.json + reach.reach.npz + cloud.npz + joint_maps.npz
+folder = result.save("out/ur5e")              # result.json + reach.reach.npz + cloud.npz + joint_maps.npz (+ sets/<name>.reach.npz)
 result = reach.load("out/ur5e")               # the arm is rebuilt from meta["factory"] when it has one
 result.summary()                              # plain dict: counts, codes, levels, timings
 ```
+
+Named point sets are additive: `sets/<name>.reach.npz` (an ordinary reach map file each) and a `"point_sets"` index in
+result.json; a folder saved before them loads with the bubble alone (`tests/fixtures/golden/result_v3_ur5e`), so the
+schema stays `robot_reach.result.v3`. A set with its own named orientation subsets adds `subset_*` arrays to its file.
 
 Pickle-free and versioned (`schema` strings `robot_reach.result.vN` / `robot_reach.reach_map.vN`, bumped when the
 layout changes; the examples CLI recomputes a result saved under an older one): readable without the code.
@@ -139,7 +207,8 @@ layout changes; the examples CLI recomputes a result saved under an older one): 
 | `n_solutions` | (P, O) | count of OK IK solutions |
 | `valid_mask`, `reach_scores` | (P, O), (P,) | bam_reach v1 field names, kept |
 | `joint_solutions` | (P, O, dof) | first OK solution per pose, NaN if none (v1's shape; robot_trajectories duck-types it) |
-| `levels(threshold=1.0)` | (P,) | workspace level as an int key of `LEVEL_NAMES`: 0 unreachable, 3 reachable, 4 top-down, 5 hemisphere, 6 dexterous |
+| `levels(threshold=1.0)` | (P,) | workspace level as an int key of `LEVEL_NAMES`: 0 unreachable, 3 reachable, 4 top-down, 5 hemisphere, 6 dexterous; never past an untested level |
+| `untested_levels()` | tuple | the levels the orientation set cannot judge (its subset is empty), from the first one on: `()` for the default set, `(4, 5, 6)` for a Fibonacci set with no exact "down" |
 | `workspace(kind, threshold=1.0)` | (P,) bool | `reachable` · `four_dof` (top-down) · `hemisphere` · `dexterous` |
 | `score(kind)` | (P,) | fraction of that kind's orientations reachable |
 | `solutions(p)` | list | every OK `(orientation index, solver slot, q)` at point p (`solution_configs(p)`: their configurations) |
@@ -150,6 +219,12 @@ Workspaces, by name (`reach.LEVEL_NAMES`): **reachable** (at least one orientati
 (straight down along the approach axis at every yaw) · **hemisphere** (every approach in the hemisphere,
 every roll) · **dexterous** (every sampled orientation). Nested: each includes the next. All four are
 masks over one map.
+
+The levels read the orientation set's named subsets (`OrientationSet.subset("top_down" | "hemisphere" | "dexterous")`,
+`.tested(name)`): by default top-down = tilt 0, hemisphere = tilt ≤ 90°, dexterous = all. `OrientationSet.from_rotations(R,
+approach, subsets=None)` builds a set from any generator's rotations (tilt and roll read back); an EMPTY subset means
+**not tested**: that level and every one above it are never claimed, `workspace(kind)` is False, `score(kind)` is NaN and
+the legend says "not tested". (Before 2026-12-06, a Fibonacci set promoted hemisphere points to top-down.)
 
 **`Code`** (`reach.Code`, `reach.CODE_LABELS`, `reach.CODE_COLORS`) — one vocabulary for every view:
 `OK`, `NO_SOLUTION`, `JOINT_LIMIT`, `SINGULAR`, `COLLISION`, `SELF_COLLISION`, `ENVIRONMENT_COLLISION`
@@ -224,7 +299,9 @@ a legend list (click a bin to hide it), **IK configurations** toggles that filte
 voxel to put the arm there, **Next ▶** walks every (orientation, IK solution) with its configuration's
 name; **Cut**, **Blob** (voxel surface that keeps holes), **FK cloud**, **Jog** sliders with live code and
 torque, **Ask here** → a box you move and tilt in 3-D (its −Z is the approach) → **Compute box** and
-**Drop POI**; joint ranges as one histogram per joint; show/hide the skeleton.
+**Drop POI**; joint ranges as one histogram per joint; show/hide the skeleton. **Point sets**: one checkbox per named
+set in the Workspace panel (`belt · 5,049 pts @ 25 mm · top-down 94 %`, `pick/01 · pose ✓ 8 IK solutions`): each set is
+drawn at its own voxel size in the map's colours, a pose as a tool frame with a green / red dot; untick to hide.
 
 ## 6. Rest and ready poses (`robot_reach.rest`, `robot_reach.goals`)
 

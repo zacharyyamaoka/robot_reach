@@ -1,0 +1,134 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Point sets landed</title><style>
+:root{--bg:#fbfbfa;--fg:#1d2126;--mute:#5c6670;--line:#dde1e5;--card:#fff;--ok:#2ea043;--bad:#d62828;--code:#f2f4f6}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--mute:#9aa4ad;--line:#2c3137;--card:#1c1f23;--code:#23272c}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,sans-serif}main{max-width:1080px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:36px 0 10px;border-top:1px solid var(--line);padding-top:18px}
+.verdict{font-size:17px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--ok);padding:12px 14px;border-radius:6px}
+pre{background:var(--code);padding:12px;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.45}code{font-size:.92em}
+table{border-collapse:collapse;width:100%;font-size:13.5px;display:block;overflow-x:auto}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+figure{margin:0}img,video{max-width:100%;border:1px solid var(--line);border-radius:6px}figcaption{color:var(--mute);font-size:13px;margin:4px 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.small{color:var(--mute);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--ok)}
+</style></head><body><main>
+<h1>Named point sets + pure generators: landed</h1>
+<p class=small>robot_reach · 2026-12-06 · built by docs/build_point_sets_report.py from out/point_sets_ur5e (closed-form UR5e)</p>
+<p class=verdict><b><code>reach.analyze(arm, points=[...])</code> checks a dense belt, a drop point and exact poses with the same engine and
+orientation set as the bubble, saves each as <code>sets/&lt;name&gt;.reach.npz</code>, and the viewer shows/hides each set</b> — on
+<code>main</code>; plus <code>robot_reach.generators</code> (pure, bit-identical), the "not tested" level fix and every IK call re-checked.
+Full suite 200 passed (172 before, +28).</p>
+
+<h2>Hero: show / hide each named set (the real viewer)</h2>
+<video src="media/point-sets-landed-2026-12-06/hero.mp4" autoplay muted loop playsinline controls poster="media/point-sets-landed-2026-12-06/state-0.png"></video>
+<p class=small>Four states captured from <code>python -m robot_reach view out/point_sets_ur5e</code> in headless Chrome, toggled through
+the Workspace panel's Point sets checkboxes (stepped capture, 1.6 s per state). GIF fallback: <a href="media/point-sets-landed-2026-12-06/hero.gif">hero.gif</a>.</p>
+<div class=grid><figure><img src='media/point-sets-landed-2026-12-06/state-0.png' alt='every set shown: the 106 mm bubble, the belt's 25 mm voxels poking out of its edge'><figcaption>1. every set shown: the 106 mm bubble, the belt's 25 mm voxels poking out of its edge</figcaption></figure><figure><img src='media/point-sets-landed-2026-12-06/state-1.png' alt='bubble unticked: the dense belt, drop_bin, and three pose frames (green dot = reachable, red = not)'><figcaption>2. bubble unticked: the dense belt, drop_bin, and three pose frames (green dot = reachable, red = not)</figcaption></figure><figure><img src='media/point-sets-landed-2026-12-06/state-2.png' alt='belt unticked too: only the drop point and the pose frames'><figcaption>3. belt unticked too: only the drop point and the pose frames</figcaption></figure><figure><img src='media/point-sets-landed-2026-12-06/state-3.png' alt='both ticked again'><figcaption>4. both ticked again</figcaption></figure></div>
+<figure><img src="media/point-sets-landed-2026-12-06/narrow.png" alt="900 px wide"><figcaption>900 px viewport: the rows wrap, nothing clipped.</figcaption></figure>
+
+<h2>Before / after: the API</h2>
+<div class=two><div><p><b>Before</b> (the proposal's prototype, outside src/)</p><pre>import robot_reach as rr
+from robot_reach.sampling import fit_grid, fk_cloud
+# a PointSet / bubble / lattice / pose written in the script
+maps = {s.name: rr.reach_map(arm, s.positions, s.orientations or shared)
+        for s in sets}                      # nothing saved with the result,
+# no viewer, ready/goals call arm.inverse directly</pre></div>
+<div><p><b>After</b> (on main)</p><pre>import robot_reach as reach
+from robot_reach import points
+
+result = reach.analyze(arm, points=[
+    points.lattice("belt", belt, step=0.025),
+    points.point("drop_bin", (0.30, -0.45, 0.30)),
+    points.pose("pick_center", tool_pose),
+])
+result.points["belt"].levels()
+result.workspace("belt").top_down.sample(3, rng)
+more = result.with_points(points.point("bin2", xyz))   # new result
+result.save("out/ur5e")      # + sets/&lt;name&gt;.reach.npz</pre></div></div>
+<table><tr><th>Added</th><th>What</th></tr>
+<tr><td><code>robot_reach.points</code></td><td><code>PointSet</code>, <code>bubble</code>, <code>lattice</code> (pose=), <code>point</code>, <code>pose</code>, <code>poses</code>, <code>from_named_poses</code>, <code>from_interests</code>, <code>check_name</code>, <code>flatten</code>, <code>grid_for_cloud</code></td></tr>
+<tr><td><code>analyze(..., points=)</code></td><td>sets solved after the bubble; a set named "bubble" IS the grid</td></tr>
+<tr><td><code>ReachResult</code></td><td><code>.points</code>, <code>.point_set(name)</code>, <code>.set_summary(name)</code>, <code>.with_points(*sets)</code>, <code>.add_points</code> (alias), <code>.workspace(name="bubble")</code>, fields <code>point_sets</code>, <code>set_maps</code></td></tr>
+<tr><td><code>robot_reach.generators</code></td><td><code>frames</code>, <code>orientations</code>, <code>points</code> (numpy only, purity test)</td></tr>
+<tr><td><code>OrientationSet</code></td><td><code>from_rotations(R, approach, subsets=)</code>, <code>subsets</code> field, <code>subset(name)</code>, <code>tested(name)</code>, <code>top_down</code> (<code>four_dof</code> kept)</td></tr>
+<tr><td><code>ReachMap.untested_levels()</code></td><td>levels the orientation set cannot judge</td></tr>
+<tr><td><code>reach.checked_inverse(arm, T)</code></td><td>the engine's per-target re-check, now used by ready + goals too</td></tr></table>
+<p class=small>Nothing renamed or removed. Result schema stays <code>robot_reach.result.v3</code> (additive); a folder saved before point sets
+loads with the bubble alone (committed fixture tests/fixtures/golden/result_v3_ur5e). Saved out/ur5e and out/bam_fb_v2 load with the same
+level counts as their result.json and display (below).</p>
+
+<h2>The run: UR5e bubble + dense belt + exact poses</h2>
+<table><tr><th>Set</th><th>Points</th><th>Orientations</th><th>Answer</th><th>Solve</th></tr><tr><td><code>bubble</code></td><td>4,224 pts @ 106 mm</td><td>132</td><td>reachable 74.6 % · top-down 60.1 % · hemisphere 33.4 % · dexterous 30.1 %</td><td>61.0 s</td></tr><tr><td><code>belt</code></td><td>5,049 pts @ 25 mm</td><td>132</td><td>reachable 97.7 % · top-down 94.3 % · hemisphere 46.5 % · dexterous 46.5 %</td><td>76.3 s</td></tr><tr><td><code>drop_bin</code></td><td>1 pt</td><td>132</td><td>reachable 100.0 % · top-down 100.0 % · hemisphere 100.0 % · dexterous 100.0 %</td><td>0.0 s</td></tr><tr><td><code>pick_center</code></td><td>pose</td><td>1 (its own)</td><td>✓ 8 IK solutions</td><td>0.001 s</td></tr><tr><td><code>camera_peek</code></td><td>pose</td><td>1 (its own)</td><td>✓ 8 IK solutions</td><td>0.001 s</td></tr><tr><td><code>too_far</code></td><td>pose</td><td>1 (its own)</td><td>✗ {'NO_SOLUTION': 8}</td><td>0.001 s</td></tr></table>
+<p class=small>Saved: cloud.npz, joint_maps.npz, reach.reach.npz, result.json, sets/belt.reach.npz, sets/camera_peek.reach.npz, sets/drop_bin.reach.npz, sets/pick_center.reach.npz, sets/too_far.reach.npz</p>
+<pre>UR5e (closed form), shared orientation set: approach -z: tilt 0…180° from it in 45° rings (22 directions) × roll 0…300° every 60° (6 rolls) = 132 orientations
+reach.analyze(arm, points=[...]) in 142.3 s: ['bubble', 'belt', 'drop_bin', 'pick_center', 'camera_peek', 'too_far']
+
+[bubble] 4,224 points @ 106 mm × 132 orientations = 557,568 targets, 60.98 s
+    share of points at least: {'reachable': 0.7464, 'top-down': 0.6009, 'hemisphere': 0.3336, 'dexterous': 0.3007}
+[belt] 5,049 points @ 25 mm × 132 orientations = 666,468 targets, 76.33 s
+    share of points at least: {'reachable': 0.9774, 'top-down': 0.9426, 'hemisphere': 0.4646, 'dexterous': 0.4646}
+[drop_bin] 1 points × 132 orientations = 132 targets, 0.01 s
+    share of points at least: {'reachable': 1.0, 'top-down': 1.0, 'hemisphere': 1.0, 'dexterous': 1.0}
+[pick_center] REACHABLE: 8 IK solutions · codes {'OK': 8} · shoulder back · elbow up · wrist J5+, shoulder back · elbow down · wrist J5+, shoulder back · elbow up · wrist J5−, shoulder back · elbow down · wrist J5−, shoulder front · elbow down · wrist J5+, shoulder front · elbow up · wrist J5+, shoulder front · elbow down · wrist J5−, shoulder front · elbow up · wrist J5−
+[camera_peek] REACHABLE: 8 IK solutions · codes {'OK': 8} · shoulder back · elbow up · wrist J5+, shoulder back · elbow down · wrist J5+, shoulder back · elbow up · wrist J5−, shoulder back · elbow down · wrist J5−, shoulder front · elbow down · wrist J5+, shoulder front · elbow up · wrist J5+, shoulder front · elbow down · wrist J5−, shoulder front · elbow up · wrist J5−
+[too_far] NOT reachable: 0 IK solutions · codes {'NO_SOLUTION': 8}
+
+belt, top-down at every yaw: coarse bubble (nearest voxel) vs dense re-analysis:
+    coarse voxel 106 mm says 91.6% of the belt's 5,049 points; dense 25 mm analysis finds 94.3%
+    they disagree on 269 of the belt's points (5.3%): 67 the bubble over-claims, 202 it misses
+
+result.workspace('belt').top_down.only(elbow='up').sample_pairs(3) -&gt; pose (3, 2, 4, 4), q (3, 2, 6)
+    first pair's IK configuration: shoulder back · elbow up · wrist J5+
+
+result.with_points(point('drop_bin_2', ...)): ['bubble', 'belt', 'drop_bin', 'pick_center', 'camera_peek', 'too_far', 'drop_bin_2']; the original still has 6 sets
+
+saved /home/bam/robot_reach/out/point_sets_ur5e: ['cloud.npz', 'joint_maps.npz', 'reach.reach.npz', 'result.json', 'sets/belt.reach.npz', 'sets/camera_peek.reach.npz', 'sets/drop_bin.reach.npz', 'sets/pick_center.reach.npz', 'sets/too_far.reach.npz']
+reach.load -&gt; ['bubble', 'belt', 'drop_bin', 'pick_center', 'camera_peek', 'too_far']; belt codes identical: True
+</pre>
+
+<h2>Bug: levels() claimed top-down with no top-down orientation tested</h2>
+<table><tr><th></th><th>Orientation set</th><th>top-down orientations tested</th><th>points levels() called ≥ top-down</th><th>untested levels</th></tr>
+<tr><td class=bad>before (main @ ec659fe)</td><td>graspnet 64 Fibonacci views × 6 rolls = 384</td><td>0</td><td class=bad><b>115 of 117</b></td><td>(no such idea)</td></tr>
+<tr><td class=ok>after</td><td>the same, via <code>OrientationSet.from_rotations</code></td><td>0</td><td class=ok><b>0 of 117</b></td><td>(4, 5, 6) = top-down, hemisphere, dexterous: "not tested" in the legend</td></tr></table>
+<p class=small>Fix: an empty orientation subset is "not tested"; the level ladder stops below it (never promotes past it), workspace(kind) is False,
+score is NaN, ReachableWorkspace regions follow the subsets. The default tilt-ring set is unchanged (its top-down ring is exact).
+Adding the exact approach as ring 0 makes top-down tested again (test).</p>
+
+<h2>Bug: three IK calls skipped the engine's re-checks</h2>
+<p><code>ready.candidates</code>, <code>ready.zone_configurations</code> and <code>goals.workspace_configurations</code> called <code>arm.inverse</code>
+and believed its OK. They now call <code>reach.checked_inverse</code> (limits, FK round trip, duplicates, collision codes; torque off as before).
+Failing-first: a shoulder3 whose IK adds one lying slot (OK, in limits, wrong pose).</p>
+<pre>8 failed on main @ ec659fe (tests/test_checked_ik.py + tests/test_levels_not_tested.py):
+test_ready_candidates_never_keep_a_lying_ik_answer           AssertionError (the lying slot kept)
+test_ready_zone_configurations_never_mark_a_lying_answer_valid AssertionError
+test_goal_workspace_configurations_never_mark_a_lying_answer_valid AssertionError
+test_fibonacci_set_never_claims_top_down                      AssertionError: a level was claimed with none of its orientations tested
+(+4 that use the new names: checked_inverse, from_rotations, subsets)
+8 passed on the landed code.</pre>
+
+<h2>Generators: one pure home, same numbers</h2>
+<p>Routed through <code>robot_reach.generators</code>: <code>OrientationSet.sample</code>, <code>Box.grid</code>, <code>fit_grid</code> / <code>fit_shapes</code>,
+<code>voxel_keys</code>, sampling's and placement's Fibonacci spheres, <code>viewer.box_positions</code>, <code>WorkBox.local_points</code>,
+<code>ready.tool_down</code>; <code>viewer.rpy_matrix</code> and <code>placement.rpy_matrices</code> are robot_msgs' <code>euler_to_matrix</code>.
+Every one compared against numbers frozen from main before the move: bit-identical, except placement's own Fibonacci copy, which had drifted
+2e-14 from sampling's and is now sampling's. Kept as copies on purpose: <code>urdf.rpy_matrix</code> (urdf.py stays stdlib + numpy, its own
+test), <code>viewer.matrix_rpy</code> / <code>wxyz_matrix</code> (robot_msgs' versions differ by 5e-12 / 1e-15, not bit-identical). The purity
+test catches outside imports (incl. <code>from ..arm</code>), print/IO/clock, global state and writes into arguments, and goes red on a planted mutant.</p>
+
+<h2>Saved results still display</h2>
+<div class=two><figure><img src="media/point-sets-landed-2026-12-06/saved-viser-saved-ur5e-2.png" alt="out/ur5e"><figcaption>out/ur5e (saved 2026-11-30): loads, same level counts.</figcaption></figure>
+<figure><img src="media/point-sets-landed-2026-12-06/saved-viser-bamfb-new-2.png" alt="out/bam_fb_v2"><figcaption>out/bam_fb_v2: loads, rebuilds the arm from bam_ws, 353 reachable · 3 top-down as saved.
+One blob-URL 404 in the console on load; it happens on main @ ec659fe too (3 of 4 runs), not from this change.</figcaption></figure></div>
+
+<h2>Decision surface</h2>
+<ul>
+<li><b>Done and proved:</b> the API above, 200 tests green, the prototype on the real API (output above), headless-viser review PASS on the toggles.</li>
+<li><b>Decided for you</b> (undo: <code>git revert</code> the commits):
+ "not tested" is reported per level, but <code>levels()</code> stays an int ladder that stops below the untested rung (no new level key, so every
+ <code>levels() &gt;= k</code> stays correct) · a set named "bubble" in <code>points=</code> replaces the grid; elsewhere "bubble" is reserved ·
+ <code>with_points</code> needs the live arm · re-saving a result into its folder deletes that folder's stale <code>sets/*.reach.npz</code> ·
+ the ready/goals re-check runs with torque off (they score torque themselves) · goals' numeric-IK path keeps its own check.</li>
+<li><b>Left (next):</b> Ask-here's Compute box / Drop POI still replace the layer instead of adding a set; clicking a set's voxel does not open
+the solution stepper yet; <code>placement.ReachGrid</code> could read a dense set instead of nearest voxels.</li>
+<li><b>Not in this lane:</b> moving placement/mounting/ready/goals out, a separate robot_generators repo (step 2), PyPI, the viewer compare mode.</li>
+</ul>
+</main></body></html>
