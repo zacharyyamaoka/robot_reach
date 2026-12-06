@@ -1,0 +1,1399 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>API Layout Proposals</title><style>
+:root{--bg:#fff;--soft:#f4f6f9;--line:#dde3ea;--text:#14202c;--t2:#425466;--t3:#6b7c8d;--brand:#1f5fa8;--brand-soft:rgba(31,95,168,.09);
+--ok:#1e8a4c;--bad:#c2412d;--amber:#b7791f;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d141c;--soft:#141e29;--line:#253445;--text:#e5ecf3;--t2:#a9b8c7;--t3:#7d8fa1;--brand:#6fb0ff;--brand-soft:rgba(111,176,255,.12);--ok:#4cc27e;--bad:#ff7a66;--amber:#f0b54a}}
+:root[data-theme="dark"]{--bg:#0d141c;--soft:#141e29;--line:#253445;--text:#e5ecf3;--t2:#a9b8c7;--t3:#7d8fa1;--brand:#6fb0ff;--brand-soft:rgba(111,176,255,.12);--ok:#4cc27e;--bad:#ff7a66;--amber:#f0b54a}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif}
+main{max-width:1180px;margin:0 auto;padding:28px 16px 80px} a{color:var(--brand)}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px} h2{font-size:21px;margin:36px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 6px}
+.verdict{font-size:17px;border-left:4px solid var(--brand);padding:10px 14px;background:var(--brand-soft);border-radius:0 8px 8px 0;margin:14px 0}
+.muted{color:var(--t3)} .small{font-size:13px} code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:1px 4px;border-radius:4px}
+pre{font-family:var(--mono);font-size:12px;line-height:1.45;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;white-space:pre}
+.tw{overflow-x:auto;max-width:100%} table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0} th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--t2);font-weight:600} td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0}
+.tile{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px} .tile b{display:block;font-size:24px}
+.tile span{color:var(--t2);font-size:13px}
+.figure{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;overflow-x:auto;margin:10px 0}
+.figure svg.graph{display:block;max-width:100%;height:auto;margin:0 auto}
+.figure.narrow svg.graph{max-width:860px;width:100%}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)} .card.pick{border:2px solid var(--ok)}
+.card pre{white-space:pre-wrap;word-break:break-word} .card h3{margin-top:0} .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--t2);margin-left:6px}
+.tag.ok{background:rgba(30,138,76,.13);color:var(--ok)} .bar{height:8px;border-radius:4px;background:var(--brand);display:inline-block;vertical-align:middle}
+.bad{color:var(--bad);font-weight:600} .ok{color:var(--ok);font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media (max-width:800px){.cols{grid-template-columns:1fr}}
+ul.tight li{margin:3px 0}
+</style></head><body><main>
+<h1>robot_reach: the internal layout, and pure generators you can reuse anywhere</h1>
+<div class="muted small">Proposal · 2026-12-06 · Claude (Opus 5.5) for Zach · built from <code>main</code> @ <code>fd9d113</code> by
+<code>docs/proposals/api_layout/build_report.py</code> · text: <code>docs/proposals/api-layout-2026-12-06.md</code></div>
+
+<div class="verdict"><b>Recommend P2 + P5:</b> lift the point / orientation generators into a numpy-only <code>robot_generators</code>
+package (step 1: <code>robot_reach/generators/</code> under the same purity test, so step 2 is a <code>git mv</code>) and put a typed
+boundary in robot_reach (<code>OrientationSet.from_rotations</code> with named subsets). The spike reproduces every generator today's
+code uses (18 of 19 checks against main bit-identical, 1 equal to rounding), reproduces graspnetAPI as two arguments of the same functions,
+and found a real hole: <b>levels() over-claims top-down on 115 of 117 belt points when the
+orientation set has no exact "down"</b>.</div>
+
+<div class="tiles">
+<div class="tile"><b>15,435</b><span>lines in 35 modules</span></div>
+<div class="tile"><b>7,639</b><span>of them consumers (placement, ready, rest, goals, pick viewer, mounting)</span></div>
+<div class="tile"><b>27 / 28</b><span>generator-module functions already pure: the gap is placement, not purity</span></div>
+<div class="tile"><b>11</b><span>helpers re-implemented across modules</span></div>
+<div class="tile"><b>18 / 19</b><span>spike checks bit-identical to main (the other: rounding, 2e-14)</span></div>
+</div>
+
+<h2>1. The layout today</h2>
+<p>Import graph from the source (stdlib <code>ast</code>, so lazy imports inside functions show too: <span class="bad">dashed red</span>).
+Each box: lines · pure / all top-level functions and methods. Clusters are layers by what a module is for.</p>
+<div class="figure"><svg class="graph"
+ viewBox="0.00 0.00 1602.00 1138.39" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1134.39)">
+<title>robot_reach</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-1134.39 1598,-1134.39 1598,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_generators</title>
+<path fill="#d9f2e3" stroke="#d0d7de" d="M1243,-195.68C1243,-195.68 1386,-195.68 1386,-195.68 1392,-195.68 1398,-201.68 1398,-207.68 1398,-207.68 1398,-354.68 1398,-354.68 1398,-360.68 1392,-366.68 1386,-366.68 1386,-366.68 1243,-366.68 1243,-366.68 1237,-366.68 1231,-360.68 1231,-354.68 1231,-354.68 1231,-207.68 1231,-207.68 1231,-201.68 1237,-195.68 1243,-195.68"/>
+<text text-anchor="middle" x="1314.5" y="-353.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">generators (426 lines)</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_contract</title>
+<path fill="#e8eef8" stroke="#d0d7de" d="M1250,-658.68C1250,-658.68 1574,-658.68 1574,-658.68 1580,-658.68 1586,-664.68 1586,-670.68 1586,-670.68 1586,-768.68 1586,-768.68 1586,-774.68 1580,-780.68 1574,-780.68 1574,-780.68 1250,-780.68 1250,-780.68 1244,-780.68 1238,-774.68 1238,-768.68 1238,-768.68 1238,-670.68 1238,-670.68 1238,-664.68 1244,-658.68 1250,-658.68"/>
+<text text-anchor="middle" x="1412" y="-767.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">contract (813 lines)</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_engine</title>
+<path fill="#fde9c8" stroke="#d0d7de" d="M833,-87.68C833,-87.68 1170,-87.68 1170,-87.68 1176,-87.68 1182,-93.68 1182,-99.68 1182,-99.68 1182,-197.68 1182,-197.68 1182,-203.68 1176,-209.68 1170,-209.68 1170,-209.68 833,-209.68 833,-209.68 827,-209.68 821,-203.68 821,-197.68 821,-197.68 821,-99.68 821,-99.68 821,-93.68 827,-87.68 833,-87.68"/>
+<text text-anchor="middle" x="1001.5" y="-196.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">engine (1,016 lines)</text>
+</g>
+<g id="clust4" class="cluster">
+<title>cluster_results</title>
+<path fill="#fff6cc" stroke="#d0d7de" d="M1041,-293.68C1041,-293.68 1170,-293.68 1170,-293.68 1176,-293.68 1182,-299.68 1182,-305.68 1182,-305.68 1182,-354.68 1182,-354.68 1182,-360.68 1176,-366.68 1170,-366.68 1170,-366.68 1041,-366.68 1041,-366.68 1035,-366.68 1029,-360.68 1029,-354.68 1029,-354.68 1029,-305.68 1029,-305.68 1029,-299.68 1035,-293.68 1041,-293.68"/>
+<text text-anchor="middle" x="1105.5" y="-353.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">results (612 lines)</text>
+</g>
+<g id="clust5" class="cluster">
+<title>cluster_arms</title>
+<path fill="#eee6f7" stroke="#d0d7de" d="M820,-531.68C820,-531.68 1170,-531.68 1170,-531.68 1176,-531.68 1182,-537.68 1182,-543.68 1182,-543.68 1182,-739.68 1182,-739.68 1182,-745.68 1176,-751.68 1170,-751.68 1170,-751.68 820,-751.68 820,-751.68 814,-751.68 808,-745.68 808,-739.68 808,-739.68 808,-543.68 808,-543.68 808,-537.68 814,-531.68 820,-531.68"/>
+<text text-anchor="middle" x="995" y="-738.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">arms (2,248 lines)</text>
+</g>
+<g id="clust6" class="cluster">
+<title>cluster_viewers</title>
+<path fill="#f2f2f2" stroke="#d0d7de" d="M612,-346.68C612,-346.68 958.5,-346.68 958.5,-346.68 964.5,-346.68 970.5,-352.68 970.5,-358.68 970.5,-358.68 970.5,-456.68 970.5,-456.68 970.5,-462.68 964.5,-468.68 958.5,-468.68 958.5,-468.68 612,-468.68 612,-468.68 606,-468.68 600,-462.68 600,-456.68 600,-456.68 600,-358.68 600,-358.68 600,-352.68 606,-346.68 612,-346.68"/>
+<text text-anchor="middle" x="785.25" y="-455.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">viewers (2,202 lines)</text>
+</g>
+<g id="clust7" class="cluster">
+<title>cluster_consumers</title>
+<path fill="#fbdada" stroke="#d0d7de" d="M208,-759.68C208,-759.68 958.5,-759.68 958.5,-759.68 964.5,-759.68 970.5,-765.68 970.5,-771.68 970.5,-771.68 970.5,-1031.68 970.5,-1031.68 970.5,-1037.68 964.5,-1043.68 958.5,-1043.68 958.5,-1043.68 208,-1043.68 208,-1043.68 202,-1043.68 196,-1037.68 196,-1031.68 196,-1031.68 196,-771.68 196,-771.68 196,-765.68 202,-759.68 208,-759.68"/>
+<text text-anchor="middle" x="583.25" y="-1030.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">consumers (7,639 lines)</text>
+</g>
+<g id="clust8" class="cluster">
+<title>cluster_cli</title>
+<path fill="#ffffff" stroke="#d0d7de" d="M20,-678.68C20,-678.68 330,-678.68 330,-678.68 336,-678.68 342,-684.68 342,-690.68 342,-690.68 342,-739.68 342,-739.68 342,-745.68 336,-751.68 330,-751.68 330,-751.68 20,-751.68 20,-751.68 14,-751.68 8,-745.68 8,-739.68 8,-739.68 8,-690.68 8,-690.68 8,-684.68 14,-678.68 20,-678.68"/>
+<text text-anchor="middle" x="175" y="-738.08" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">cli (425 lines)</text>
+</g>
+<!-- blobs -->
+<g id="node1" class="node">
+<title>blobs</title>
+<path fill="white" stroke="#8c959f" d="M1360.5,-337.68C1360.5,-337.68 1268.5,-337.68 1268.5,-337.68 1262.5,-337.68 1256.5,-331.68 1256.5,-325.68 1256.5,-325.68 1256.5,-313.68 1256.5,-313.68 1256.5,-307.68 1262.5,-301.68 1268.5,-301.68 1268.5,-301.68 1360.5,-301.68 1360.5,-301.68 1366.5,-301.68 1372.5,-307.68 1372.5,-313.68 1372.5,-313.68 1372.5,-325.68 1372.5,-325.68 1372.5,-331.68 1366.5,-337.68 1360.5,-337.68"/>
+<text text-anchor="middle" x="1314.5" y="-322.88" font-family="Helvetica,sans-Serif" font-size="11.00">blobs</text>
+<text text-anchor="middle" x="1314.5" y="-310.88" font-family="Helvetica,sans-Serif" font-size="11.00">67 lines · 3/3 pure</text>
+</g>
+<!-- orientations -->
+<g id="node2" class="node">
+<title>orientations</title>
+<path fill="white" stroke="#8c959f" d="M1371,-239.68C1371,-239.68 1258,-239.68 1258,-239.68 1252,-239.68 1246,-233.68 1246,-227.68 1246,-227.68 1246,-215.68 1246,-215.68 1246,-209.68 1252,-203.68 1258,-203.68 1258,-203.68 1371,-203.68 1371,-203.68 1377,-203.68 1383,-209.68 1383,-215.68 1383,-215.68 1383,-227.68 1383,-227.68 1383,-233.68 1377,-239.68 1371,-239.68"/>
+<text text-anchor="middle" x="1314.5" y="-224.88" font-family="Helvetica,sans-Serif" font-size="11.00">orientations</text>
+<text text-anchor="middle" x="1314.5" y="-212.88" font-family="Helvetica,sans-Serif" font-size="11.00">134 lines · 10/10 pure</text>
+</g>
+<!-- sampling -->
+<g id="node3" class="node">
+<title>sampling</title>
+<path fill="white" stroke="#8c959f" d="M1371,-288.68C1371,-288.68 1258,-288.68 1258,-288.68 1252,-288.68 1246,-282.68 1246,-276.68 1246,-276.68 1246,-264.68 1246,-264.68 1246,-258.68 1252,-252.68 1258,-252.68 1258,-252.68 1371,-252.68 1371,-252.68 1377,-252.68 1383,-258.68 1383,-264.68 1383,-264.68 1383,-276.68 1383,-276.68 1383,-282.68 1377,-288.68 1371,-288.68"/>
+<text text-anchor="middle" x="1314.5" y="-273.88" font-family="Helvetica,sans-Serif" font-size="11.00">sampling</text>
+<text text-anchor="middle" x="1314.5" y="-261.88" font-family="Helvetica,sans-Serif" font-size="11.00">225 lines · 14/15 pure</text>
+</g>
+<!-- arm -->
+<g id="node4" class="node">
+<title>arm</title>
+<path fill="white" stroke="#8c959f" d="M1371,-751.68C1371,-751.68 1258,-751.68 1258,-751.68 1252,-751.68 1246,-745.68 1246,-739.68 1246,-739.68 1246,-727.68 1246,-727.68 1246,-721.68 1252,-715.68 1258,-715.68 1258,-715.68 1371,-715.68 1371,-715.68 1377,-715.68 1383,-721.68 1383,-727.68 1383,-727.68 1383,-739.68 1383,-739.68 1383,-745.68 1377,-751.68 1371,-751.68"/>
+<text text-anchor="middle" x="1314.5" y="-736.88" font-family="Helvetica,sans-Serif" font-size="11.00">arm</text>
+<text text-anchor="middle" x="1314.5" y="-724.88" font-family="Helvetica,sans-Serif" font-size="11.00">411 lines · 16/18 pure</text>
+</g>
+<!-- sampling&#45;&gt;arm -->
+<g id="edge73" class="edge">
+<title>sampling&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M1245.96,-276.79C1230.64,-281.53 1216.11,-289.36 1206.5,-302.18 1179.77,-337.82 1179.61,-667.65 1206.5,-703.18 1214.81,-714.16 1226.76,-721.4 1239.71,-726.13"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.37,-728.23 1245.72,-728.13 1240.7,-724.24 1239.37,-728.23"/>
+</g>
+<!-- codes -->
+<g id="node5" class="node">
+<title>codes</title>
+<path fill="white" stroke="#8c959f" d="M1566,-751.68C1566,-751.68 1467,-751.68 1467,-751.68 1461,-751.68 1455,-745.68 1455,-739.68 1455,-739.68 1455,-727.68 1455,-727.68 1455,-721.68 1461,-715.68 1467,-715.68 1467,-715.68 1566,-715.68 1566,-715.68 1572,-715.68 1578,-721.68 1578,-727.68 1578,-727.68 1578,-739.68 1578,-739.68 1578,-745.68 1572,-751.68 1566,-751.68"/>
+<text text-anchor="middle" x="1516.5" y="-736.88" font-family="Helvetica,sans-Serif" font-size="11.00">codes</text>
+<text text-anchor="middle" x="1516.5" y="-724.88" font-family="Helvetica,sans-Serif" font-size="11.00">181 lines · 7/7 pure</text>
+</g>
+<!-- arm&#45;&gt;codes -->
+<g id="edge18" class="edge">
+<title>arm&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M1383.21,-733.68C1404.35,-733.68 1427.66,-733.68 1448.74,-733.68"/>
+<polygon fill="#57606a" stroke="#57606a" points="1448.91,-735.78 1454.91,-733.68 1448.91,-731.58 1448.91,-735.78"/>
+</g>
+<!-- configurations -->
+<g id="node6" class="node">
+<title>configurations</title>
+<path fill="white" stroke="#8c959f" d="M1371,-702.68C1371,-702.68 1258,-702.68 1258,-702.68 1252,-702.68 1246,-696.68 1246,-690.68 1246,-690.68 1246,-678.68 1246,-678.68 1246,-672.68 1252,-666.68 1258,-666.68 1258,-666.68 1371,-666.68 1371,-666.68 1377,-666.68 1383,-672.68 1383,-678.68 1383,-678.68 1383,-690.68 1383,-690.68 1383,-696.68 1377,-702.68 1371,-702.68"/>
+<text text-anchor="middle" x="1314.5" y="-687.88" font-family="Helvetica,sans-Serif" font-size="11.00">configurations</text>
+<text text-anchor="middle" x="1314.5" y="-675.88" font-family="Helvetica,sans-Serif" font-size="11.00">221 lines · 15/15 pure</text>
+</g>
+<!-- analyze -->
+<g id="node7" class="node">
+<title>analyze</title>
+<path fill="white" stroke="#8c959f" d="M947,-180.68C947,-180.68 841,-180.68 841,-180.68 835,-180.68 829,-174.68 829,-168.68 829,-168.68 829,-156.68 829,-156.68 829,-150.68 835,-144.68 841,-144.68 841,-144.68 947,-144.68 947,-144.68 953,-144.68 959,-150.68 959,-156.68 959,-156.68 959,-168.68 959,-168.68 959,-174.68 953,-180.68 947,-180.68"/>
+<text text-anchor="middle" x="894" y="-165.88" font-family="Helvetica,sans-Serif" font-size="11.00">analyze</text>
+<text text-anchor="middle" x="894" y="-153.88" font-family="Helvetica,sans-Serif" font-size="11.00">381 lines · 8/12 pure</text>
+</g>
+<!-- analyze&#45;&gt;orientations -->
+<g id="edge13" class="edge">
+<title>analyze&#45;&gt;orientations</title>
+<path fill="none" stroke="#57606a" d="M912.4,-144.34C936.13,-120.8 981.19,-81.16 1029,-65.68 1093.69,-44.72 1120.34,-37.01 1182,-65.68 1241,-93.1 1283.03,-161.48 1302.07,-197.92"/>
+<polygon fill="#57606a" stroke="#57606a" points="1300.32,-199.11 1304.93,-203.49 1304.05,-197.19 1300.32,-199.11"/>
+</g>
+<!-- analyze&#45;&gt;sampling -->
+<g id="edge15" class="edge">
+<title>analyze&#45;&gt;sampling</title>
+<path fill="none" stroke="#57606a" d="M919.09,-144.41C971.87,-106.79 1099.58,-29.06 1182,-89.68 1240.89,-132.98 1178.81,-195.49 1231,-246.68 1233.87,-249.49 1237.04,-251.97 1240.43,-254.17"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.67,-256.16 1245.91,-257.39 1241.8,-252.54 1239.67,-256.16"/>
+</g>
+<!-- analyze&#45;&gt;arm -->
+<g id="edge10" class="edge">
+<title>analyze&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M905.2,-180.91C926.28,-217.96 977.01,-304.09 1029,-369.68 1089.93,-446.52 1133.67,-443.34 1182,-528.68 1223.07,-601.19 1172.62,-650.2 1231,-709.68 1233.81,-712.54 1236.94,-715.07 1240.3,-717.3"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.51,-719.27 1245.74,-720.56 1241.67,-715.67 1239.51,-719.27"/>
+</g>
+<!-- analyze&#45;&gt;codes -->
+<g id="edge11" class="edge">
+<title>analyze&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M908.53,-144.25C930.26,-116.4 975.93,-64.71 1029,-44.68 1183.57,13.68 1282.64,28.6 1398,-89.68 1486.61,-180.52 1510.04,-602.96 1514.58,-709.32"/>
+<polygon fill="#57606a" stroke="#57606a" points="1512.49,-709.67 1514.84,-715.58 1516.69,-709.49 1512.49,-709.67"/>
+</g>
+<!-- joint_space -->
+<g id="node8" class="node">
+<title>joint_space</title>
+<path fill="white" stroke="#8c959f" d="M1162,-180.68C1162,-180.68 1049,-180.68 1049,-180.68 1043,-180.68 1037,-174.68 1037,-168.68 1037,-168.68 1037,-156.68 1037,-156.68 1037,-150.68 1043,-144.68 1049,-144.68 1049,-144.68 1162,-144.68 1162,-144.68 1168,-144.68 1174,-150.68 1174,-156.68 1174,-156.68 1174,-168.68 1174,-168.68 1174,-174.68 1168,-180.68 1162,-180.68"/>
+<text text-anchor="middle" x="1105.5" y="-165.88" font-family="Helvetica,sans-Serif" font-size="11.00">joint_space</text>
+<text text-anchor="middle" x="1105.5" y="-153.88" font-family="Helvetica,sans-Serif" font-size="11.00">258 lines · 12/13 pure</text>
+</g>
+<!-- analyze&#45;&gt;joint_space -->
+<g id="edge12" class="edge">
+<title>analyze&#45;&gt;joint_space</title>
+<path fill="none" stroke="#57606a" d="M959.28,-162.68C981.8,-162.68 1007.28,-162.68 1030.53,-162.68"/>
+<polygon fill="#57606a" stroke="#57606a" points="1030.71,-164.78 1036.71,-162.68 1030.71,-160.58 1030.71,-164.78"/>
+</g>
+<!-- reach -->
+<g id="node9" class="node">
+<title>reach</title>
+<path fill="white" stroke="#8c959f" d="M1162,-131.68C1162,-131.68 1049,-131.68 1049,-131.68 1043,-131.68 1037,-125.68 1037,-119.68 1037,-119.68 1037,-107.68 1037,-107.68 1037,-101.68 1043,-95.68 1049,-95.68 1049,-95.68 1162,-95.68 1162,-95.68 1168,-95.68 1174,-101.68 1174,-107.68 1174,-107.68 1174,-119.68 1174,-119.68 1174,-125.68 1168,-131.68 1162,-131.68"/>
+<text text-anchor="middle" x="1105.5" y="-116.88" font-family="Helvetica,sans-Serif" font-size="11.00">reach</text>
+<text text-anchor="middle" x="1105.5" y="-104.88" font-family="Helvetica,sans-Serif" font-size="11.00">377 lines · 17/20 pure</text>
+</g>
+<!-- analyze&#45;&gt;reach -->
+<g id="edge14" class="edge">
+<title>analyze&#45;&gt;reach</title>
+<path fill="none" stroke="#57606a" d="M959.28,-147.64C981.9,-142.35 1007.5,-136.36 1030.83,-130.91"/>
+<polygon fill="#57606a" stroke="#57606a" points="1031.35,-132.94 1036.71,-129.53 1030.39,-128.85 1031.35,-132.94"/>
+</g>
+<!-- workspace -->
+<g id="node10" class="node">
+<title>workspace</title>
+<path fill="white" stroke="#8c959f" d="M1162,-337.68C1162,-337.68 1049,-337.68 1049,-337.68 1043,-337.68 1037,-331.68 1037,-325.68 1037,-325.68 1037,-313.68 1037,-313.68 1037,-307.68 1043,-301.68 1049,-301.68 1049,-301.68 1162,-301.68 1162,-301.68 1168,-301.68 1174,-307.68 1174,-313.68 1174,-313.68 1174,-325.68 1174,-325.68 1174,-331.68 1168,-337.68 1162,-337.68"/>
+<text text-anchor="middle" x="1105.5" y="-322.88" font-family="Helvetica,sans-Serif" font-size="11.00">workspace</text>
+<text text-anchor="middle" x="1105.5" y="-310.88" font-family="Helvetica,sans-Serif" font-size="11.00">612 lines · 71/73 pure</text>
+</g>
+<!-- analyze&#45;&gt;workspace -->
+<g id="edge17" class="edge">
+<title>analyze&#45;&gt;workspace</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M919.03,-180.68C957.76,-209.71 1033.85,-266.73 1075.52,-297.96"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1074.37,-299.72 1080.43,-301.63 1076.88,-296.36 1074.37,-299.72"/>
+</g>
+<!-- viewer -->
+<g id="node19" class="node">
+<title>viewer</title>
+<path fill="white" stroke="#8c959f" d="M739,-390.68C739,-390.68 620,-390.68 620,-390.68 614,-390.68 608,-384.68 608,-378.68 608,-378.68 608,-366.68 608,-366.68 608,-360.68 614,-354.68 620,-354.68 620,-354.68 739,-354.68 739,-354.68 745,-354.68 751,-360.68 751,-366.68 751,-366.68 751,-378.68 751,-378.68 751,-384.68 745,-390.68 739,-390.68"/>
+<text text-anchor="middle" x="679.5" y="-375.88" font-family="Helvetica,sans-Serif" font-size="11.00">viewer</text>
+<text text-anchor="middle" x="679.5" y="-363.88" font-family="Helvetica,sans-Serif" font-size="11.00">1504 lines · 70/89 pure</text>
+</g>
+<!-- analyze&#45;&gt;viewer -->
+<g id="edge16" class="edge">
+<title>analyze&#45;&gt;viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M878.35,-180.9C861.25,-198.39 832.21,-225.02 808,-248.68 772.32,-283.55 732.37,-324.99 706.86,-350.17"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="705.08,-348.97 702.27,-354.67 708.02,-351.97 705.08,-348.97"/>
+</g>
+<!-- joint_space&#45;&gt;sampling -->
+<g id="edge28" class="edge">
+<title>joint_space&#45;&gt;sampling</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M1132.96,-180.83C1167.93,-204.79 1225.76,-244.22 1231,-246.68 1233.95,-248.06 1237.01,-249.38 1240.12,-250.65"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1239.42,-252.63 1245.77,-252.85 1240.95,-248.72 1239.42,-252.63"/>
+</g>
+<!-- joint_space&#45;&gt;arm -->
+<g id="edge26" class="edge">
+<title>joint_space&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M1120.67,-180.98C1138.29,-204.79 1167.76,-248.37 1182,-290.68 1211.9,-379.52 1170.46,-638.1 1231,-709.68 1233.72,-712.89 1236.84,-715.69 1240.24,-718.12"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.61,-720.21 1245.8,-721.65 1241.86,-716.66 1239.61,-720.21"/>
+</g>
+<!-- joint_space&#45;&gt;codes -->
+<g id="edge27" class="edge">
+<title>joint_space&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M1174.06,-149.15C1239.55,-140.24 1337.61,-138.66 1398,-192.68 1476.96,-263.3 1507.06,-613.42 1513.9,-709.34"/>
+<polygon fill="#57606a" stroke="#57606a" points="1511.82,-709.71 1514.33,-715.54 1516.01,-709.41 1511.82,-709.71"/>
+</g>
+<!-- reach&#45;&gt;orientations -->
+<g id="edge45" class="edge">
+<title>reach&#45;&gt;orientations</title>
+<path fill="none" stroke="#57606a" d="M1165.58,-131.68C1171.2,-133.86 1176.76,-136.2 1182,-138.68 1218.84,-156.08 1257.95,-181.82 1283.85,-200.01"/>
+<polygon fill="#57606a" stroke="#57606a" points="1282.74,-201.79 1288.85,-203.54 1285.16,-198.36 1282.74,-201.79"/>
+</g>
+<!-- reach&#45;&gt;arm -->
+<g id="edge42" class="edge">
+<title>reach&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M1174.11,-130.88C1177.03,-133.16 1179.69,-135.75 1182,-138.68 1260.92,-238.63 1150.26,-611.18 1231,-709.68 1233.67,-712.93 1236.75,-715.76 1240.12,-718.22"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.47,-720.29 1245.65,-721.78 1241.74,-716.76 1239.47,-720.29"/>
+</g>
+<!-- reach&#45;&gt;codes -->
+<g id="edge43" class="edge">
+<title>reach&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M1174.18,-99.1C1239.76,-89.26 1337.89,-86.47 1398,-140.68 1484.57,-218.73 1509.37,-607.77 1514.42,-709.37"/>
+<polygon fill="#57606a" stroke="#57606a" points="1512.34,-709.75 1514.72,-715.64 1516.53,-709.55 1512.34,-709.75"/>
+</g>
+<!-- reach&#45;&gt;configurations -->
+<g id="edge44" class="edge">
+<title>reach&#45;&gt;configurations</title>
+<path fill="none" stroke="#57606a" d="M1174.02,-131.48C1176.92,-133.61 1179.61,-136 1182,-138.68 1251.99,-216.88 1206.81,-267.55 1231,-369.68 1256.86,-478.83 1292.2,-608.03 1306.78,-660.61"/>
+<polygon fill="#57606a" stroke="#57606a" points="1304.83,-661.42 1308.46,-666.64 1308.87,-660.3 1304.83,-661.42"/>
+</g>
+<!-- workspace&#45;&gt;sampling -->
+<g id="edge89" class="edge">
+<title>workspace&#45;&gt;sampling</title>
+<path fill="none" stroke="#57606a" d="M1174.28,-303.63C1195.3,-298.66 1218.55,-293.15 1239.94,-288.09"/>
+<polygon fill="#57606a" stroke="#57606a" points="1240.57,-290.1 1245.92,-286.67 1239.6,-286.01 1240.57,-290.1"/>
+</g>
+<!-- workspace&#45;&gt;configurations -->
+<g id="edge88" class="edge">
+<title>workspace&#45;&gt;configurations</title>
+<path fill="none" stroke="#57606a" d="M1116.77,-337.78C1151.04,-398.22 1261.56,-593.09 1300.1,-661.04"/>
+<polygon fill="#57606a" stroke="#57606a" points="1298.39,-662.28 1303.17,-666.47 1302.04,-660.21 1298.39,-662.28"/>
+</g>
+<!-- robots.five_bar_pan -->
+<g id="node11" class="node">
+<title>robots.five_bar_pan</title>
+<path fill="white" stroke="#8c959f" d="M1162,-626.68C1162,-626.68 1049,-626.68 1049,-626.68 1043,-626.68 1037,-620.68 1037,-614.68 1037,-614.68 1037,-602.68 1037,-602.68 1037,-596.68 1043,-590.68 1049,-590.68 1049,-590.68 1162,-590.68 1162,-590.68 1168,-590.68 1174,-596.68 1174,-602.68 1174,-602.68 1174,-614.68 1174,-614.68 1174,-620.68 1168,-626.68 1162,-626.68"/>
+<text text-anchor="middle" x="1105.5" y="-611.88" font-family="Helvetica,sans-Serif" font-size="11.00">robots.five_bar_pan</text>
+<text text-anchor="middle" x="1105.5" y="-599.88" font-family="Helvetica,sans-Serif" font-size="11.00">466 lines · 31/31 pure</text>
+</g>
+<!-- robots.five_bar_pan_cpp -->
+<g id="node12" class="node">
+<title>robots.five_bar_pan_cpp</title>
+<path fill="white" stroke="#8c959f" d="M956.5,-575.68C956.5,-575.68 831.5,-575.68 831.5,-575.68 825.5,-575.68 819.5,-569.68 819.5,-563.68 819.5,-563.68 819.5,-551.68 819.5,-551.68 819.5,-545.68 825.5,-539.68 831.5,-539.68 831.5,-539.68 956.5,-539.68 956.5,-539.68 962.5,-539.68 968.5,-545.68 968.5,-551.68 968.5,-551.68 968.5,-563.68 968.5,-563.68 968.5,-569.68 962.5,-575.68 956.5,-575.68"/>
+<text text-anchor="middle" x="894" y="-560.88" font-family="Helvetica,sans-Serif" font-size="11.00">robots.five_bar_pan_cpp</text>
+<text text-anchor="middle" x="894" y="-548.88" font-family="Helvetica,sans-Serif" font-size="11.00">235 lines · 8/15 pure</text>
+</g>
+<!-- robots.five_bar_pan_cpp&#45;&gt;robots.five_bar_pan -->
+<g id="edge64" class="edge">
+<title>robots.five_bar_pan_cpp&#45;&gt;robots.five_bar_pan</title>
+<path fill="none" stroke="#57606a" d="M968.57,-575.58C988.74,-580.5 1010.61,-585.82 1030.79,-590.73"/>
+<polygon fill="#57606a" stroke="#57606a" points="1030.39,-592.8 1036.72,-592.17 1031.39,-588.71 1030.39,-592.8"/>
+</g>
+<!-- robots.five_bar_pan_hook -->
+<g id="node13" class="node">
+<title>robots.five_bar_pan_hook</title>
+<path fill="white" stroke="#8c959f" d="M960,-624.68C960,-624.68 828,-624.68 828,-624.68 822,-624.68 816,-618.68 816,-612.68 816,-612.68 816,-600.68 816,-600.68 816,-594.68 822,-588.68 828,-588.68 828,-588.68 960,-588.68 960,-588.68 966,-588.68 972,-594.68 972,-600.68 972,-600.68 972,-612.68 972,-612.68 972,-618.68 966,-624.68 960,-624.68"/>
+<text text-anchor="middle" x="894" y="-609.88" font-family="Helvetica,sans-Serif" font-size="11.00">robots.five_bar_pan_hook</text>
+<text text-anchor="middle" x="894" y="-597.88" font-family="Helvetica,sans-Serif" font-size="11.00">68 lines · 2/3 pure</text>
+</g>
+<!-- robots.five_bar_pan_hook&#45;&gt;robots.five_bar_pan -->
+<g id="edge65" class="edge">
+<title>robots.five_bar_pan_hook&#45;&gt;robots.five_bar_pan</title>
+<path fill="none" stroke="#57606a" d="M972.12,-607.41C991.19,-607.59 1011.59,-607.79 1030.51,-607.97"/>
+<polygon fill="#57606a" stroke="#57606a" points="1030.85,-610.07 1036.87,-608.03 1030.89,-605.87 1030.85,-610.07"/>
+</g>
+<!-- robots.planar -->
+<g id="node14" class="node">
+<title>robots.planar</title>
+<path fill="white" stroke="#8c959f" d="M1155,-675.68C1155,-675.68 1056,-675.68 1056,-675.68 1050,-675.68 1044,-669.68 1044,-663.68 1044,-663.68 1044,-651.68 1044,-651.68 1044,-645.68 1050,-639.68 1056,-639.68 1056,-639.68 1155,-639.68 1155,-639.68 1161,-639.68 1167,-645.68 1167,-651.68 1167,-651.68 1167,-663.68 1167,-663.68 1167,-669.68 1161,-675.68 1155,-675.68"/>
+<text text-anchor="middle" x="1105.5" y="-660.88" font-family="Helvetica,sans-Serif" font-size="11.00">robots.planar</text>
+<text text-anchor="middle" x="1105.5" y="-648.88" font-family="Helvetica,sans-Serif" font-size="11.00">276 lines · 7/7 pure</text>
+</g>
+<!-- robots.planar&#45;&gt;arm -->
+<g id="edge66" class="edge">
+<title>robots.planar&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M1146.42,-675.7C1170.63,-686.29 1202.29,-699.54 1231,-709.68 1234.87,-711.04 1238.87,-712.39 1242.92,-713.72"/>
+<polygon fill="#57606a" stroke="#57606a" points="1242.52,-715.79 1248.87,-715.63 1243.8,-711.8 1242.52,-715.79"/>
+</g>
+<!-- robots.planar&#45;&gt;codes -->
+<g id="edge67" class="edge">
+<title>robots.planar&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M1167.06,-648.96C1227,-642.48 1320.73,-638.2 1398,-660.68 1432.52,-670.72 1466.84,-693.97 1489.39,-711.56"/>
+<polygon fill="#57606a" stroke="#57606a" points="1488.3,-713.36 1494.3,-715.44 1490.9,-710.07 1488.3,-713.36"/>
+</g>
+<!-- robots.planar&#45;&gt;configurations -->
+<g id="edge68" class="edge">
+<title>robots.planar&#45;&gt;configurations</title>
+<path fill="none" stroke="#57606a" d="M1167.21,-665.59C1189.97,-668.56 1216.09,-671.97 1239.9,-675.07"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.68,-677.16 1245.9,-675.86 1240.22,-673 1239.68,-677.16"/>
+</g>
+<!-- robots.spatial -->
+<g id="node15" class="node">
+<title>robots.spatial</title>
+<path fill="white" stroke="#8c959f" d="M943.5,-673.68C943.5,-673.68 844.5,-673.68 844.5,-673.68 838.5,-673.68 832.5,-667.68 832.5,-661.68 832.5,-661.68 832.5,-649.68 832.5,-649.68 832.5,-643.68 838.5,-637.68 844.5,-637.68 844.5,-637.68 943.5,-637.68 943.5,-637.68 949.5,-637.68 955.5,-643.68 955.5,-649.68 955.5,-649.68 955.5,-661.68 955.5,-661.68 955.5,-667.68 949.5,-673.68 943.5,-673.68"/>
+<text text-anchor="middle" x="894" y="-658.88" font-family="Helvetica,sans-Serif" font-size="11.00">robots.spatial</text>
+<text text-anchor="middle" x="894" y="-646.88" font-family="Helvetica,sans-Serif" font-size="11.00">231 lines · 4/4 pure</text>
+</g>
+<!-- robots.spatial&#45;&gt;arm -->
+<g id="edge69" class="edge">
+<title>robots.spatial&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M952.35,-673.77C981.61,-682.8 1014.1,-692.48 1029,-695.68 1099.75,-710.86 1181.77,-721.05 1239.52,-727.02"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.55,-729.13 1245.73,-727.65 1239.98,-724.95 1239.55,-729.13"/>
+</g>
+<!-- robots.spatial&#45;&gt;codes -->
+<g id="edge70" class="edge">
+<title>robots.spatial&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M955.62,-639.27C961.28,-637 966.83,-634.47 972,-631.68 1000.88,-616.05 998.1,-595.77 1029,-584.68 1093,-561.69 1114.55,-576.07 1182,-584.68 1280.38,-597.22 1309.21,-596.5 1398,-640.68 1434.75,-658.96 1470.83,-690.03 1493.11,-711.18"/>
+<polygon fill="#57606a" stroke="#57606a" points="1491.87,-712.9 1497.65,-715.54 1494.78,-709.87 1491.87,-712.9"/>
+</g>
+<!-- robots.spatial&#45;&gt;configurations -->
+<g id="edge71" class="edge">
+<title>robots.spatial&#45;&gt;configurations</title>
+<path fill="none" stroke="#57606a" d="M955.66,-670.46C978.5,-675.35 1004.8,-680.18 1029,-682.68 1100.23,-690.03 1182.02,-689.7 1239.56,-688.02"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.82,-690.12 1245.76,-687.84 1239.7,-685.92 1239.82,-690.12"/>
+</g>
+<!-- robots.spatial&#45;&gt;robots.planar -->
+<g id="edge72" class="edge">
+<title>robots.spatial&#45;&gt;robots.planar</title>
+<path fill="none" stroke="#57606a" d="M955.6,-656.25C981.22,-656.5 1011.15,-656.78 1037.43,-657.03"/>
+<polygon fill="#57606a" stroke="#57606a" points="1037.66,-659.14 1043.68,-657.09 1037.7,-654.94 1037.66,-659.14"/>
+</g>
+<!-- urdf -->
+<g id="node16" class="node">
+<title>urdf</title>
+<path fill="white" stroke="#8c959f" d="M950.5,-722.68C950.5,-722.68 837.5,-722.68 837.5,-722.68 831.5,-722.68 825.5,-716.68 825.5,-710.68 825.5,-710.68 825.5,-698.68 825.5,-698.68 825.5,-692.68 831.5,-686.68 837.5,-686.68 837.5,-686.68 950.5,-686.68 950.5,-686.68 956.5,-686.68 962.5,-692.68 962.5,-698.68 962.5,-698.68 962.5,-710.68 962.5,-710.68 962.5,-716.68 956.5,-722.68 950.5,-722.68"/>
+<text text-anchor="middle" x="894" y="-707.88" font-family="Helvetica,sans-Serif" font-size="11.00">urdf</text>
+<text text-anchor="middle" x="894" y="-695.88" font-family="Helvetica,sans-Serif" font-size="11.00">972 lines · 42/44 pure</text>
+</g>
+<!-- urdf&#45;&gt;orientations -->
+<g id="edge78" class="edge">
+<title>urdf&#45;&gt;orientations</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M962.66,-687.89C966.01,-685.76 969.15,-683.37 972,-680.68 1024.69,-630.78 990.27,-589.04 1029,-527.68 1081.17,-445.01 1128.9,-451.75 1182,-369.68 1213.96,-320.27 1187.66,-286.48 1231,-246.68 1233.89,-244.02 1237.06,-241.64 1240.42,-239.52"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1241.69,-241.21 1245.83,-236.39 1239.58,-237.57 1241.69,-241.21"/>
+</g>
+<!-- urdf&#45;&gt;sampling -->
+<g id="edge79" class="edge">
+<title>urdf&#45;&gt;sampling</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M962.86,-686.83C966.07,-684.98 969.14,-682.93 972,-680.68 1010.94,-649.92 991.01,-616.59 1029,-584.68 1084.68,-537.9 1134.67,-581.88 1182,-526.68 1250.31,-447 1160.02,-372.98 1231,-295.68 1233.79,-292.64 1236.94,-289.96 1240.33,-287.61"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1241.86,-289.13 1245.85,-284.17 1239.64,-285.56 1241.86,-289.13"/>
+</g>
+<!-- urdf&#45;&gt;arm -->
+<g id="edge74" class="edge">
+<title>urdf&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M962.78,-711.79C983.97,-713.87 1007.44,-716.02 1029,-717.68 1100.51,-723.15 1182.26,-727.56 1239.72,-730.35"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.81,-732.45 1245.91,-730.65 1240.01,-728.26 1239.81,-732.45"/>
+</g>
+<!-- urdf&#45;&gt;codes -->
+<g id="edge75" class="edge">
+<title>urdf&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M962.52,-721.04C1059.05,-742.35 1242.09,-775.08 1398,-758.68 1414.63,-756.93 1432.36,-753.82 1448.88,-750.38"/>
+<polygon fill="#57606a" stroke="#57606a" points="1449.47,-752.4 1454.9,-749.1 1448.6,-748.29 1449.47,-752.4"/>
+</g>
+<!-- urdf&#45;&gt;configurations -->
+<g id="edge76" class="edge">
+<title>urdf&#45;&gt;configurations</title>
+<path fill="none" stroke="#57606a" d="M962.68,-708.06C1020.91,-710.21 1107.12,-711.62 1182,-705.68 1200.74,-704.19 1220.84,-701.53 1239.55,-698.59"/>
+<polygon fill="#57606a" stroke="#57606a" points="1240.24,-700.6 1245.83,-697.58 1239.58,-696.46 1240.24,-700.6"/>
+</g>
+<!-- urdf&#45;&gt;analyze -->
+<g id="edge77" class="edge">
+<title>urdf&#45;&gt;analyze</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M825.34,-701.13C807.7,-696.71 790.59,-688.61 779.5,-674.18 735.63,-617.09 760.01,-419.49 779.5,-350.18 798,-284.38 846.7,-218.83 874.26,-185.42"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="875.94,-186.68 878.16,-180.72 872.71,-183.99 875.94,-186.68"/>
+</g>
+<!-- overlay -->
+<g id="node17" class="node">
+<title>overlay</title>
+<path fill="white" stroke="#8c959f" d="M950.5,-439.68C950.5,-439.68 837.5,-439.68 837.5,-439.68 831.5,-439.68 825.5,-433.68 825.5,-427.68 825.5,-427.68 825.5,-415.68 825.5,-415.68 825.5,-409.68 831.5,-403.68 837.5,-403.68 837.5,-403.68 950.5,-403.68 950.5,-403.68 956.5,-403.68 962.5,-409.68 962.5,-415.68 962.5,-415.68 962.5,-427.68 962.5,-427.68 962.5,-433.68 956.5,-439.68 950.5,-439.68"/>
+<text text-anchor="middle" x="894" y="-424.88" font-family="Helvetica,sans-Serif" font-size="11.00">overlay</text>
+<text text-anchor="middle" x="894" y="-412.88" font-family="Helvetica,sans-Serif" font-size="11.00">399 lines · 21/24 pure</text>
+</g>
+<!-- overlay&#45;&gt;blobs -->
+<g id="edge32" class="edge">
+<title>overlay&#45;&gt;blobs</title>
+<path fill="none" stroke="#57606a" d="M962.77,-412.99C1021.43,-404.62 1108.21,-390.2 1182,-369.68 1210.43,-361.77 1241.31,-350.19 1266,-340.16"/>
+<polygon fill="#57606a" stroke="#57606a" points="1267.06,-342 1271.82,-337.78 1265.47,-338.11 1267.06,-342"/>
+</g>
+<!-- overlay&#45;&gt;codes -->
+<g id="edge33" class="edge">
+<title>overlay&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M962.65,-417.29C1083.42,-410.83 1329.91,-404.25 1398,-452.68 1484.93,-514.49 1507.82,-653.37 1513.62,-709.48"/>
+<polygon fill="#57606a" stroke="#57606a" points="1511.54,-709.82 1514.21,-715.58 1515.72,-709.41 1511.54,-709.82"/>
+</g>
+<!-- plots -->
+<g id="node18" class="node">
+<title>plots</title>
+<path fill="white" stroke="#8c959f" d="M950.5,-390.68C950.5,-390.68 837.5,-390.68 837.5,-390.68 831.5,-390.68 825.5,-384.68 825.5,-378.68 825.5,-378.68 825.5,-366.68 825.5,-366.68 825.5,-360.68 831.5,-354.68 837.5,-354.68 837.5,-354.68 950.5,-354.68 950.5,-354.68 956.5,-354.68 962.5,-360.68 962.5,-366.68 962.5,-366.68 962.5,-378.68 962.5,-378.68 962.5,-384.68 956.5,-390.68 950.5,-390.68"/>
+<text text-anchor="middle" x="894" y="-375.88" font-family="Helvetica,sans-Serif" font-size="11.00">plots</text>
+<text text-anchor="middle" x="894" y="-363.88" font-family="Helvetica,sans-Serif" font-size="11.00">299 lines · 13/18 pure</text>
+</g>
+<!-- plots&#45;&gt;codes -->
+<g id="edge40" class="edge">
+<title>plots&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M962.77,-374.04C1092.05,-377.23 1364.12,-386.94 1398,-412.68 1494.89,-486.28 1511.95,-647.88 1514.9,-709.32"/>
+<polygon fill="#57606a" stroke="#57606a" points="1512.82,-709.72 1515.17,-715.63 1517.02,-709.54 1512.82,-709.72"/>
+</g>
+<!-- plots&#45;&gt;joint_space -->
+<g id="edge41" class="edge">
+<title>plots&#45;&gt;joint_space</title>
+<path fill="none" stroke="#57606a" d="M913.23,-354.41C951.55,-315.99 1040.38,-226.95 1082.1,-185.13"/>
+<polygon fill="#57606a" stroke="#57606a" points="1083.72,-186.48 1086.47,-180.75 1080.74,-183.52 1083.72,-186.48"/>
+</g>
+<!-- viewer&#45;&gt;orientations -->
+<g id="edge82" class="edge">
+<title>viewer&#45;&gt;orientations</title>
+<path fill="none" stroke="#57606a" d="M715.34,-354.59C740.49,-342.24 775.58,-326.4 808,-316.68 878.82,-295.43 900.56,-307.76 972,-288.68 998.08,-281.71 1002.89,-274.53 1029,-267.68 1099.39,-249.2 1181.63,-236.87 1239.54,-229.67"/>
+<polygon fill="#57606a" stroke="#57606a" points="1240.07,-231.72 1245.77,-228.9 1239.56,-227.55 1240.07,-231.72"/>
+</g>
+<!-- viewer&#45;&gt;sampling -->
+<g id="edge85" class="edge">
+<title>viewer&#45;&gt;sampling</title>
+<path fill="none" stroke="#57606a" d="M751,-359.29C833.84,-343.51 961.43,-318.98 972,-315.68 998.4,-307.42 1002.14,-297.3 1029,-290.68 1099.04,-273.4 1181.5,-269.31 1239.57,-269"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.82,-271.09 1245.81,-268.98 1239.81,-266.89 1239.82,-271.09"/>
+</g>
+<!-- viewer&#45;&gt;codes -->
+<g id="edge80" class="edge">
+<title>viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M706.15,-390.78C731.08,-407.58 770.55,-432.11 808,-446.68 1059.28,-544.38 1172.47,-439.95 1398,-587.68 1446.37,-619.36 1484.21,-677.41 1502.83,-709.96"/>
+<polygon fill="#57606a" stroke="#57606a" points="1501.09,-711.14 1505.86,-715.34 1504.74,-709.08 1501.09,-711.14"/>
+</g>
+<!-- viewer&#45;&gt;analyze -->
+<g id="edge86" class="edge">
+<title>viewer&#45;&gt;analyze</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M694.04,-354.63C717.09,-327.93 765.55,-277.15 808,-235.68 825.76,-218.32 846.12,-199.37 862.46,-185.04"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="864.25,-186.27 867.4,-180.75 861.49,-183.1 864.25,-186.27"/>
+</g>
+<!-- viewer&#45;&gt;joint_space -->
+<g id="edge81" class="edge">
+<title>viewer&#45;&gt;joint_space</title>
+<path fill="none" stroke="#57606a" d="M705.06,-354.36C729.81,-336.76 769.72,-310.69 808,-295.68 877.3,-268.49 904.12,-292.24 972,-261.68 1014.64,-242.48 1056.66,-207.64 1081.58,-184.83"/>
+<polygon fill="#57606a" stroke="#57606a" points="1083.05,-186.33 1086.03,-180.72 1080.2,-183.24 1083.05,-186.33"/>
+</g>
+<!-- viewer&#45;&gt;reach -->
+<g id="edge84" class="edge">
+<title>viewer&#45;&gt;reach</title>
+<path fill="none" stroke="#57606a" d="M698.19,-354.5C721.67,-331.09 765.18,-290.14 808,-262.68 875.46,-219.4 904.5,-230.89 972,-187.68 1000.13,-169.66 999.92,-155.13 1029,-138.68 1031.64,-137.18 1034.38,-135.76 1037.19,-134.41"/>
+<polygon fill="#57606a" stroke="#57606a" points="1038.45,-136.14 1043.04,-131.74 1036.71,-132.32 1038.45,-136.14"/>
+</g>
+<!-- viewer&#45;&gt;overlay -->
+<g id="edge83" class="edge">
+<title>viewer&#45;&gt;overlay</title>
+<path fill="none" stroke="#57606a" d="M751.26,-388.99C773.2,-394.05 797.43,-399.64 819.55,-404.74"/>
+<polygon fill="#57606a" stroke="#57606a" points="819.11,-406.79 825.43,-406.09 820.06,-402.7 819.11,-406.79"/>
+</g>
+<!-- viewer&#45;&gt;plots -->
+<g id="edge87" class="edge">
+<title>viewer&#45;&gt;plots</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M751.26,-372.68C773.11,-372.68 797.22,-372.68 819.27,-372.68"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="819.43,-374.78 825.43,-372.68 819.43,-370.58 819.43,-374.78"/>
+</g>
+<!-- camera_view -->
+<g id="node20" class="node">
+<title>camera_view</title>
+<path fill="white" stroke="#8c959f" d="M527.5,-965.68C527.5,-965.68 421.5,-965.68 421.5,-965.68 415.5,-965.68 409.5,-959.68 409.5,-953.68 409.5,-953.68 409.5,-941.68 409.5,-941.68 409.5,-935.68 415.5,-929.68 421.5,-929.68 421.5,-929.68 527.5,-929.68 527.5,-929.68 533.5,-929.68 539.5,-935.68 539.5,-941.68 539.5,-941.68 539.5,-953.68 539.5,-953.68 539.5,-959.68 533.5,-965.68 527.5,-965.68"/>
+<text text-anchor="middle" x="474.5" y="-950.88" font-family="Helvetica,sans-Serif" font-size="11.00">camera_view</text>
+<text text-anchor="middle" x="474.5" y="-938.88" font-family="Helvetica,sans-Serif" font-size="11.00">239 lines · 9/10 pure</text>
+</g>
+<!-- goals -->
+<g id="node21" class="node">
+<title>goals</title>
+<path fill="white" stroke="#8c959f" d="M736,-853.68C736,-853.68 623,-853.68 623,-853.68 617,-853.68 611,-847.68 611,-841.68 611,-841.68 611,-829.68 611,-829.68 611,-823.68 617,-817.68 623,-817.68 623,-817.68 736,-817.68 736,-817.68 742,-817.68 748,-823.68 748,-829.68 748,-829.68 748,-841.68 748,-841.68 748,-847.68 742,-853.68 736,-853.68"/>
+<text text-anchor="middle" x="679.5" y="-838.88" font-family="Helvetica,sans-Serif" font-size="11.00">goals</text>
+<text text-anchor="middle" x="679.5" y="-826.88" font-family="Helvetica,sans-Serif" font-size="11.00">963 lines · 30/42 pure</text>
+</g>
+<!-- goals&#45;&gt;codes -->
+<g id="edge23" class="edge">
+<title>goals&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M748.3,-851.5C767.49,-855.28 788.47,-858.78 808,-860.68 1070.62,-886.18 1147.23,-876.74 1398,-794.68 1427.73,-784.95 1459.05,-768.32 1481.88,-754.88"/>
+<polygon fill="#57606a" stroke="#57606a" points="1483.12,-756.59 1487.2,-751.72 1480.97,-752.98 1483.12,-756.59"/>
+</g>
+<!-- goals&#45;&gt;urdf -->
+<g id="edge25" class="edge">
+<title>goals&#45;&gt;urdf</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M709.59,-817.59C735.41,-801.54 774.18,-777.49 808,-756.68 824.4,-746.58 842.61,-735.43 857.96,-726.05"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="859.45,-727.6 863.47,-722.68 857.26,-724.02 859.45,-727.6"/>
+</g>
+<!-- rest -->
+<g id="node29" class="node">
+<title>rest</title>
+<path fill="white" stroke="#8c959f" d="M950.5,-853.68C950.5,-853.68 837.5,-853.68 837.5,-853.68 831.5,-853.68 825.5,-847.68 825.5,-841.68 825.5,-841.68 825.5,-829.68 825.5,-829.68 825.5,-823.68 831.5,-817.68 837.5,-817.68 837.5,-817.68 950.5,-817.68 950.5,-817.68 956.5,-817.68 962.5,-823.68 962.5,-829.68 962.5,-829.68 962.5,-841.68 962.5,-841.68 962.5,-847.68 956.5,-853.68 950.5,-853.68"/>
+<text text-anchor="middle" x="894" y="-838.88" font-family="Helvetica,sans-Serif" font-size="11.00">rest</text>
+<text text-anchor="middle" x="894" y="-826.88" font-family="Helvetica,sans-Serif" font-size="11.00">793 lines · 42/47 pure</text>
+</g>
+<!-- goals&#45;&gt;rest -->
+<g id="edge24" class="edge">
+<title>goals&#45;&gt;rest</title>
+<path fill="none" stroke="#57606a" d="M748.03,-835.68C770.68,-835.68 796.04,-835.68 819.15,-835.68"/>
+<polygon fill="#57606a" stroke="#57606a" points="819.28,-837.78 825.28,-835.68 819.28,-833.58 819.28,-837.78"/>
+</g>
+<!-- mounting -->
+<g id="node22" class="node">
+<title>mounting</title>
+<path fill="white" stroke="#8c959f" d="M531,-1014.68C531,-1014.68 418,-1014.68 418,-1014.68 412,-1014.68 406,-1008.68 406,-1002.68 406,-1002.68 406,-990.68 406,-990.68 406,-984.68 412,-978.68 418,-978.68 418,-978.68 531,-978.68 531,-978.68 537,-978.68 543,-984.68 543,-990.68 543,-990.68 543,-1002.68 543,-1002.68 543,-1008.68 537,-1014.68 531,-1014.68"/>
+<text text-anchor="middle" x="474.5" y="-999.88" font-family="Helvetica,sans-Serif" font-size="11.00">mounting</text>
+<text text-anchor="middle" x="474.5" y="-987.88" font-family="Helvetica,sans-Serif" font-size="11.00">270 lines · 13/16 pure</text>
+</g>
+<!-- mounting&#45;&gt;codes -->
+<g id="edge29" class="edge">
+<title>mounting&#45;&gt;codes</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M543.11,-996.41C625.68,-996.12 769.6,-995.68 893,-995.68 893,-995.68 893,-995.68 1106.5,-995.68 1240.28,-995.68 1289.97,-999.58 1398,-920.68 1455.9,-878.39 1491.91,-798.1 1507.11,-757.89"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1509.26,-758.15 1509.37,-751.8 1505.32,-756.69 1509.26,-758.15"/>
+</g>
+<!-- mounting_viewer -->
+<g id="node23" class="node">
+<title>mounting_viewer</title>
+<path fill="white" stroke="#8c959f" d="M329,-965.68C329,-965.68 216,-965.68 216,-965.68 210,-965.68 204,-959.68 204,-953.68 204,-953.68 204,-941.68 204,-941.68 204,-935.68 210,-929.68 216,-929.68 216,-929.68 329,-929.68 329,-929.68 335,-929.68 341,-935.68 341,-941.68 341,-941.68 341,-953.68 341,-953.68 341,-959.68 335,-965.68 329,-965.68"/>
+<text text-anchor="middle" x="272.5" y="-950.88" font-family="Helvetica,sans-Serif" font-size="11.00">mounting_viewer</text>
+<text text-anchor="middle" x="272.5" y="-938.88" font-family="Helvetica,sans-Serif" font-size="11.00">322 lines · 13/21 pure</text>
+</g>
+<!-- mounting_viewer&#45;&gt;codes -->
+<g id="edge30" class="edge">
+<title>mounting_viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M331.74,-965.85C335.36,-967.9 338.82,-970.17 342,-972.68 382.31,-1004.37 361.71,-1042.84 406,-1068.68 510.9,-1129.86 557.06,-1088.68 678.5,-1088.68 678.5,-1088.68 678.5,-1088.68 1106.5,-1088.68 1237.33,-1088.68 1295.96,-1129.56 1398,-1047.68 1490.64,-973.34 1510.25,-817.99 1514.39,-758.02"/>
+<polygon fill="#57606a" stroke="#57606a" points="1516.5,-757.98 1514.79,-751.86 1512.31,-757.71 1516.5,-757.98"/>
+</g>
+<!-- mounting_viewer&#45;&gt;mounting -->
+<g id="edge31" class="edge">
+<title>mounting_viewer&#45;&gt;mounting</title>
+<path fill="none" stroke="#57606a" d="M341.21,-964.26C360.11,-968.89 380.73,-973.95 399.94,-978.65"/>
+<polygon fill="#57606a" stroke="#57606a" points="399.53,-980.71 405.86,-980.1 400.53,-976.64 399.53,-980.71"/>
+</g>
+<!-- pick_viewer -->
+<g id="node24" class="node">
+<title>pick_viewer</title>
+<path fill="white" stroke="#8c959f" d="M329,-1014.68C329,-1014.68 216,-1014.68 216,-1014.68 210,-1014.68 204,-1008.68 204,-1002.68 204,-1002.68 204,-990.68 204,-990.68 204,-984.68 210,-978.68 216,-978.68 216,-978.68 329,-978.68 329,-978.68 335,-978.68 341,-984.68 341,-990.68 341,-990.68 341,-1002.68 341,-1002.68 341,-1008.68 335,-1014.68 329,-1014.68"/>
+<text text-anchor="middle" x="272.5" y="-999.88" font-family="Helvetica,sans-Serif" font-size="11.00">pick_viewer</text>
+<text text-anchor="middle" x="272.5" y="-987.88" font-family="Helvetica,sans-Serif" font-size="11.00">959 lines · 33/61 pure</text>
+</g>
+<!-- pick_viewer&#45;&gt;codes -->
+<g id="edge34" class="edge">
+<title>pick_viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M291.22,-1015.04C314.9,-1038.26 359.35,-1077.28 406,-1094.68 519.82,-1137.11 557.03,-1115.68 678.5,-1115.68 678.5,-1115.68 678.5,-1115.68 1106.5,-1115.68 1236.88,-1115.68 1296.57,-1164.6 1398,-1082.68 1500.9,-999.57 1514.22,-822.84 1515.55,-758.1"/>
+<polygon fill="#57606a" stroke="#57606a" points="1517.65,-757.86 1515.64,-751.83 1513.45,-757.8 1517.65,-757.86"/>
+</g>
+<!-- placement -->
+<g id="node25" class="node">
+<title>placement</title>
+<path fill="white" stroke="#8c959f" d="M531,-803.68C531,-803.68 418,-803.68 418,-803.68 412,-803.68 406,-797.68 406,-791.68 406,-791.68 406,-779.68 406,-779.68 406,-773.68 412,-767.68 418,-767.68 418,-767.68 531,-767.68 531,-767.68 537,-767.68 543,-773.68 543,-779.68 543,-779.68 543,-791.68 543,-791.68 543,-797.68 537,-803.68 531,-803.68"/>
+<text text-anchor="middle" x="474.5" y="-788.88" font-family="Helvetica,sans-Serif" font-size="11.00">placement</text>
+<text text-anchor="middle" x="474.5" y="-776.88" font-family="Helvetica,sans-Serif" font-size="11.00">805 lines · 46/48 pure</text>
+</g>
+<!-- placement&#45;&gt;sampling -->
+<g id="edge35" class="edge">
+<title>placement&#45;&gt;sampling</title>
+<path fill="none" stroke="#57606a" d="M478.03,-767.5C488.95,-691.84 534.4,-403.07 600,-343.68 779.06,-181.55 1096.46,-223.22 1239.71,-252.91"/>
+<polygon fill="#57606a" stroke="#57606a" points="1239.68,-255.05 1245.98,-254.23 1240.54,-250.94 1239.68,-255.05"/>
+</g>
+<!-- placement&#45;&gt;overlay -->
+<g id="edge36" class="edge">
+<title>placement&#45;&gt;overlay</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M496.2,-767.62C565.76,-706.98 790.94,-510.66 867.36,-444.03"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="869.03,-445.36 872.17,-439.83 866.27,-442.19 869.03,-445.36"/>
+</g>
+<!-- placement_viewer -->
+<g id="node26" class="node">
+<title>placement_viewer</title>
+<path fill="white" stroke="#8c959f" d="M329,-803.68C329,-803.68 216,-803.68 216,-803.68 210,-803.68 204,-797.68 204,-791.68 204,-791.68 204,-779.68 204,-779.68 204,-773.68 210,-767.68 216,-767.68 216,-767.68 329,-767.68 329,-767.68 335,-767.68 341,-773.68 341,-779.68 341,-779.68 341,-791.68 341,-791.68 341,-797.68 335,-803.68 329,-803.68"/>
+<text text-anchor="middle" x="272.5" y="-788.88" font-family="Helvetica,sans-Serif" font-size="11.00">placement_viewer</text>
+<text text-anchor="middle" x="272.5" y="-776.88" font-family="Helvetica,sans-Serif" font-size="11.00">688 lines · 21/33 pure</text>
+</g>
+<!-- placement_viewer&#45;&gt;codes -->
+<g id="edge37" class="edge">
+<title>placement_viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M333.92,-803.72C336.84,-805.79 339.56,-808.1 342,-810.68 409.35,-881.86 328.7,-961.44 406,-1021.68 453.82,-1058.94 617.88,-1034.68 678.5,-1034.68 678.5,-1034.68 678.5,-1034.68 1106.5,-1034.68 1239.64,-1034.68 1293.42,-1048.06 1398,-965.68 1467.07,-911.26 1499.05,-805.37 1510.4,-757.81"/>
+<polygon fill="#57606a" stroke="#57606a" points="1512.49,-758.09 1511.81,-751.77 1508.4,-757.14 1512.49,-758.09"/>
+</g>
+<!-- placement_viewer&#45;&gt;viewer -->
+<g id="edge39" class="edge">
+<title>placement_viewer&#45;&gt;viewer</title>
+<path fill="none" stroke="#57606a" d="M320.68,-767.54C328.12,-763.79 335.49,-759.49 342,-754.68 489.91,-645.28 619.75,-461.24 663.13,-396.26"/>
+<polygon fill="#57606a" stroke="#57606a" points="665.01,-397.23 666.58,-391.07 661.51,-394.9 665.01,-397.23"/>
+</g>
+<!-- placement_viewer&#45;&gt;placement -->
+<g id="edge38" class="edge">
+<title>placement_viewer&#45;&gt;placement</title>
+<path fill="none" stroke="#57606a" d="M341.21,-785.68C359.94,-785.68 380.37,-785.68 399.45,-785.68"/>
+<polygon fill="#57606a" stroke="#57606a" points="399.86,-787.78 405.86,-785.68 399.86,-783.58 399.86,-787.78"/>
+</g>
+<!-- ready -->
+<g id="node27" class="node">
+<title>ready</title>
+<path fill="white" stroke="#8c959f" d="M531,-852.68C531,-852.68 418,-852.68 418,-852.68 412,-852.68 406,-846.68 406,-840.68 406,-840.68 406,-828.68 406,-828.68 406,-822.68 412,-816.68 418,-816.68 418,-816.68 531,-816.68 531,-816.68 537,-816.68 543,-822.68 543,-828.68 543,-828.68 543,-840.68 543,-840.68 543,-846.68 537,-852.68 531,-852.68"/>
+<text text-anchor="middle" x="474.5" y="-837.88" font-family="Helvetica,sans-Serif" font-size="11.00">ready</text>
+<text text-anchor="middle" x="474.5" y="-825.88" font-family="Helvetica,sans-Serif" font-size="11.00">698 lines · 27/34 pure</text>
+</g>
+<!-- ready&#45;&gt;arm -->
+<g id="edge48" class="edge">
+<title>ready&#45;&gt;arm</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M543.17,-821.09C561.56,-817.7 581.5,-814.28 600,-811.68 857.36,-775.37 924.22,-787.85 1182,-754.68 1200.64,-752.28 1220.71,-749.28 1239.41,-746.31"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="1240.11,-748.33 1245.7,-745.31 1239.45,-744.18 1240.11,-748.33"/>
+</g>
+<!-- ready&#45;&gt;codes -->
+<g id="edge46" class="edge">
+<title>ready&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M508.89,-852.82C520.02,-859.3 532.3,-866.92 543,-874.68 570.28,-894.46 568.75,-912.05 600,-924.68 720.88,-973.51 762.63,-938.68 893,-938.68 893,-938.68 893,-938.68 1106.5,-938.68 1267.96,-938.68 1430.9,-809.41 1491.15,-756.17"/>
+<polygon fill="#57606a" stroke="#57606a" points="1492.9,-757.43 1495.99,-751.87 1490.11,-754.29 1492.9,-757.43"/>
+</g>
+<!-- ready&#45;&gt;urdf -->
+<g id="edge49" class="edge">
+<title>ready&#45;&gt;urdf</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M531.52,-816.66C535.48,-814.81 539.35,-812.82 543,-810.68 572.06,-793.61 569.72,-775.47 600,-760.68 669.51,-726.72 757.65,-713.32 819.02,-708.05"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="819.44,-710.13 825.25,-707.54 819.1,-705.94 819.44,-710.13"/>
+</g>
+<!-- ready&#45;&gt;goals -->
+<g id="edge47" class="edge">
+<title>ready&#45;&gt;goals</title>
+<path fill="none" stroke="#57606a" d="M543.1,-835.01C562.85,-835.11 584.54,-835.21 604.66,-835.31"/>
+<polygon fill="#57606a" stroke="#57606a" points="604.84,-837.41 610.85,-835.34 604.86,-833.21 604.84,-837.41"/>
+</g>
+<!-- ready_viewer -->
+<g id="node28" class="node">
+<title>ready_viewer</title>
+<path fill="white" stroke="#8c959f" d="M329,-852.68C329,-852.68 216,-852.68 216,-852.68 210,-852.68 204,-846.68 204,-840.68 204,-840.68 204,-828.68 204,-828.68 204,-822.68 210,-816.68 216,-816.68 216,-816.68 329,-816.68 329,-816.68 335,-816.68 341,-822.68 341,-828.68 341,-828.68 341,-840.68 341,-840.68 341,-846.68 335,-852.68 329,-852.68"/>
+<text text-anchor="middle" x="272.5" y="-837.88" font-family="Helvetica,sans-Serif" font-size="11.00">ready_viewer</text>
+<text text-anchor="middle" x="272.5" y="-825.88" font-family="Helvetica,sans-Serif" font-size="11.00">940 lines · 31/54 pure</text>
+</g>
+<!-- ready_viewer&#45;&gt;codes -->
+<g id="edge50" class="edge">
+<title>ready_viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M288.82,-852.8C303.33,-870.35 325.31,-898.01 342,-923.68 374.52,-973.69 355.89,-1009.3 406,-1041.68 508,-1107.57 557.06,-1061.68 678.5,-1061.68 678.5,-1061.68 678.5,-1061.68 1106.5,-1061.68 1238.1,-1061.68 1295.05,-1091.65 1398,-1009.68 1479.43,-944.84 1505.33,-813 1512.78,-758.31"/>
+<polygon fill="#57606a" stroke="#57606a" points="1514.9,-758.25 1513.59,-752.03 1510.74,-757.71 1514.9,-758.25"/>
+</g>
+<!-- ready_viewer&#45;&gt;camera_view -->
+<g id="edge54" class="edge">
+<title>ready_viewer&#45;&gt;camera_view</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M296.81,-852.98C322.45,-872.46 365.41,-903.23 406,-923.68 408.31,-924.84 410.69,-925.97 413.12,-927.07"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="412.51,-929.1 418.85,-929.58 414.19,-925.25 412.51,-929.1"/>
+</g>
+<!-- ready_viewer&#45;&gt;goals -->
+<g id="edge51" class="edge">
+<title>ready_viewer&#45;&gt;goals</title>
+<path fill="none" stroke="#57606a" d="M341.24,-849.97C361.92,-853.96 384.79,-857.69 406,-859.68 466.62,-865.34 482.34,-865.01 543,-859.68 563.17,-857.9 584.83,-854.67 604.78,-851.15"/>
+<polygon fill="#57606a" stroke="#57606a" points="605.39,-853.17 610.92,-850.05 604.64,-849.04 605.39,-853.17"/>
+</g>
+<!-- ready_viewer&#45;&gt;ready -->
+<g id="edge52" class="edge">
+<title>ready_viewer&#45;&gt;ready</title>
+<path fill="none" stroke="#57606a" d="M341.21,-834.68C359.94,-834.68 380.37,-834.68 399.45,-834.68"/>
+<polygon fill="#57606a" stroke="#57606a" points="399.86,-836.78 405.86,-834.68 399.86,-832.58 399.86,-836.78"/>
+</g>
+<!-- __main__ -->
+<g id="node32" class="node">
+<title>__main__</title>
+<path fill="white" stroke="#8c959f" d="M127,-722.68C127,-722.68 28,-722.68 28,-722.68 22,-722.68 16,-716.68 16,-710.68 16,-710.68 16,-698.68 16,-698.68 16,-692.68 22,-686.68 28,-686.68 28,-686.68 127,-686.68 127,-686.68 133,-686.68 139,-692.68 139,-698.68 139,-698.68 139,-710.68 139,-710.68 139,-716.68 133,-722.68 127,-722.68"/>
+<text text-anchor="middle" x="77.5" y="-707.88" font-family="Helvetica,sans-Serif" font-size="11.00">__main__</text>
+<text text-anchor="middle" x="77.5" y="-695.88" font-family="Helvetica,sans-Serif" font-size="11.00">197 lines · 1/5 pure</text>
+</g>
+<!-- ready_viewer&#45;&gt;__main__ -->
+<g id="edge53" class="edge">
+<title>ready_viewer&#45;&gt;__main__</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M203.77,-821.76C201.11,-820.48 198.51,-819.11 196,-817.68 154.45,-793.83 114.99,-753.29 94.05,-727.65"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="95.5,-726.1 90.11,-722.73 92.22,-728.73 95.5,-726.1"/>
+</g>
+<!-- examples -->
+<g id="node33" class="node">
+<title>examples</title>
+<path fill="white" stroke="#8c959f" d="M322,-722.68C322,-722.68 223,-722.68 223,-722.68 217,-722.68 211,-716.68 211,-710.68 211,-710.68 211,-698.68 211,-698.68 211,-692.68 217,-686.68 223,-686.68 223,-686.68 322,-686.68 322,-686.68 328,-686.68 334,-692.68 334,-698.68 334,-698.68 334,-710.68 334,-710.68 334,-716.68 328,-722.68 322,-722.68"/>
+<text text-anchor="middle" x="272.5" y="-707.88" font-family="Helvetica,sans-Serif" font-size="11.00">examples</text>
+<text text-anchor="middle" x="272.5" y="-695.88" font-family="Helvetica,sans-Serif" font-size="11.00">228 lines · 4/6 pure</text>
+</g>
+<!-- ready_viewer&#45;&gt;examples -->
+<g id="edge55" class="edge">
+<title>ready_viewer&#45;&gt;examples</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M203.97,-828.21C189.78,-823.57 176.45,-816.09 167.5,-804.18 150.69,-781.78 151.27,-763.99 167.5,-741.18 176.53,-728.47 190.32,-720.15 204.96,-714.71"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="205.84,-716.63 210.83,-712.69 204.47,-712.66 205.84,-716.63"/>
+</g>
+<!-- rest&#45;&gt;arm -->
+<g id="edge56" class="edge">
+<title>rest&#45;&gt;arm</title>
+<path fill="none" stroke="#57606a" d="M962.52,-839.25C1021.79,-840.36 1109.58,-837 1182,-813.68 1221.35,-801 1261.16,-774.44 1286.5,-755.39"/>
+<polygon fill="#57606a" stroke="#57606a" points="1287.87,-756.99 1291.37,-751.69 1285.33,-753.65 1287.87,-756.99"/>
+</g>
+<!-- rest&#45;&gt;codes -->
+<g id="edge57" class="edge">
+<title>rest&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M962.77,-830.74C1060,-822.8 1244.29,-804.53 1398,-770.68 1418.25,-766.21 1440.02,-759.82 1459.25,-753.61"/>
+<polygon fill="#57606a" stroke="#57606a" points="1460.08,-755.54 1465.13,-751.68 1458.78,-751.55 1460.08,-755.54"/>
+</g>
+<!-- rest&#45;&gt;urdf -->
+<g id="edge58" class="edge">
+<title>rest&#45;&gt;urdf</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M894,-817.6C894,-788.11 894,-758.62 894,-729.13"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="896.1,-728.84 894,-722.84 891.9,-728.84 896.1,-728.84"/>
+</g>
+<!-- rest_plots -->
+<g id="node30" class="node">
+<title>rest_plots</title>
+<path fill="white" stroke="#8c959f" d="M729,-917.68C729,-917.68 630,-917.68 630,-917.68 624,-917.68 618,-911.68 618,-905.68 618,-905.68 618,-893.68 618,-893.68 618,-887.68 624,-881.68 630,-881.68 630,-881.68 729,-881.68 729,-881.68 735,-881.68 741,-887.68 741,-893.68 741,-893.68 741,-905.68 741,-905.68 741,-911.68 735,-917.68 729,-917.68"/>
+<text text-anchor="middle" x="679.5" y="-902.88" font-family="Helvetica,sans-Serif" font-size="11.00">rest_plots</text>
+<text text-anchor="middle" x="679.5" y="-890.88" font-family="Helvetica,sans-Serif" font-size="11.00">278 lines · 3/8 pure</text>
+</g>
+<!-- rest_plots&#45;&gt;rest -->
+<g id="edge59" class="edge">
+<title>rest_plots&#45;&gt;rest</title>
+<path fill="none" stroke="#57606a" d="M740.54,-881.59C767.58,-873.45 799.58,-863.81 827.27,-855.47"/>
+<polygon fill="#57606a" stroke="#57606a" points="827.97,-857.45 833.11,-853.71 826.76,-853.43 827.97,-857.45"/>
+</g>
+<!-- rest_viewer -->
+<g id="node31" class="node">
+<title>rest_viewer</title>
+<path fill="white" stroke="#8c959f" d="M531,-916.68C531,-916.68 418,-916.68 418,-916.68 412,-916.68 406,-910.68 406,-904.68 406,-904.68 406,-892.68 406,-892.68 406,-886.68 412,-880.68 418,-880.68 418,-880.68 531,-880.68 531,-880.68 537,-880.68 543,-886.68 543,-892.68 543,-892.68 543,-904.68 543,-904.68 543,-910.68 537,-916.68 531,-916.68"/>
+<text text-anchor="middle" x="474.5" y="-901.88" font-family="Helvetica,sans-Serif" font-size="11.00">rest_viewer</text>
+<text text-anchor="middle" x="474.5" y="-889.88" font-family="Helvetica,sans-Serif" font-size="11.00">684 lines · 13/37 pure</text>
+</g>
+<!-- rest_viewer&#45;&gt;codes -->
+<g id="edge60" class="edge">
+<title>rest_viewer&#45;&gt;codes</title>
+<path fill="none" stroke="#57606a" d="M524.99,-916.72C531.07,-919.02 537.19,-921.38 543,-923.68 568.56,-933.78 573.24,-941.41 600,-947.68 727.03,-977.41 762.53,-965.68 893,-965.68 893,-965.68 893,-965.68 1106.5,-965.68 1180.74,-965.68 1354.19,-910.7 1398,-880.68 1445.9,-847.85 1483.92,-789.76 1502.69,-757.3"/>
+<polygon fill="#57606a" stroke="#57606a" points="1504.61,-758.18 1505.76,-751.93 1500.96,-756.1 1504.61,-758.18"/>
+</g>
+<!-- rest_viewer&#45;&gt;goals -->
+<g id="edge62" class="edge">
+<title>rest_viewer&#45;&gt;goals</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M533.67,-880.62C558.94,-872.78 588.62,-863.57 614.51,-855.53"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="615.21,-857.52 620.32,-853.73 613.97,-853.5 615.21,-857.52"/>
+</g>
+<!-- rest_viewer&#45;&gt;rest -->
+<g id="edge61" class="edge">
+<title>rest_viewer&#45;&gt;rest</title>
+<path fill="none" stroke="#57606a" d="M543.18,-885.11C561.56,-881.71 581.5,-878.3 600,-875.68 666.77,-866.21 684.19,-869.86 751,-860.68 773.21,-857.62 797.27,-853.64 819.16,-849.76"/>
+<polygon fill="#57606a" stroke="#57606a" points="819.73,-851.79 825.27,-848.67 818.99,-847.66 819.73,-851.79"/>
+</g>
+<!-- rest_viewer&#45;&gt;rest_plots -->
+<g id="edge63" class="edge">
+<title>rest_viewer&#45;&gt;rest_plots</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M543.1,-899.01C565.13,-899.12 589.57,-899.24 611.56,-899.35"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="611.68,-901.45 617.69,-899.38 611.7,-897.25 611.68,-901.45"/>
+</g>
+<!-- __main__&#45;&gt;analyze -->
+<g id="edge1" class="edge">
+<title>__main__&#45;&gt;analyze</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M79.58,-686.52C83.82,-631.75 104.01,-466.58 196,-378.68 374.24,-208.35 684.27,-172.16 822.72,-164.6"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="822.9,-166.69 828.78,-164.28 822.68,-162.5 822.9,-166.69"/>
+</g>
+<!-- __main__&#45;&gt;urdf -->
+<g id="edge8" class="edge">
+<title>__main__&#45;&gt;urdf</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M139.13,-689.87C157.3,-686.09 177.36,-682.56 196,-680.68 422.2,-657.81 691.55,-681.4 819.06,-695.6"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="818.83,-697.68 825.02,-696.27 819.3,-693.51 818.83,-697.68"/>
+</g>
+<!-- __main__&#45;&gt;plots -->
+<g id="edge5" class="edge">
+<title>__main__&#45;&gt;plots</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M117.04,-686.64C224.7,-636.65 538.44,-493.69 808,-397.68 812.79,-395.97 817.76,-394.29 822.79,-392.65"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="823.63,-394.58 828.7,-390.75 822.35,-390.58 823.63,-394.58"/>
+</g>
+<!-- __main__&#45;&gt;viewer -->
+<g id="edge9" class="edge">
+<title>__main__&#45;&gt;viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M80.92,-686.42C88.31,-638.55 115.23,-508.83 196,-447.68 315.11,-357.49 498.9,-355.93 601.86,-363.71"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="601.77,-365.81 607.92,-364.19 602.1,-361.63 601.77,-365.81"/>
+</g>
+<!-- __main__&#45;&gt;mounting_viewer -->
+<g id="edge3" class="edge">
+<title>__main__&#45;&gt;mounting_viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M91.9,-723.09C113.35,-752.4 156.99,-811.32 196,-859.68 214.14,-882.16 235.67,-907.09 251.08,-924.66"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="249.72,-926.29 255.26,-929.41 252.88,-923.52 249.72,-926.29"/>
+</g>
+<!-- __main__&#45;&gt;placement_viewer -->
+<g id="edge4" class="edge">
+<title>__main__&#45;&gt;placement_viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M120.59,-722.74C142.96,-732.3 170.94,-744.2 196,-754.68 204.18,-758.09 212.87,-761.69 221.33,-765.18"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="220.8,-767.23 227.15,-767.57 222.4,-763.35 220.8,-767.23"/>
+</g>
+<!-- __main__&#45;&gt;ready_viewer -->
+<g id="edge6" class="edge">
+<title>__main__&#45;&gt;ready_viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M97.98,-722.8C119.69,-745.06 156.92,-782.25 196,-804.68 202.43,-808.36 209.5,-811.56 216.66,-814.37"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="216.32,-816.49 222.67,-816.64 217.8,-812.56 216.32,-816.49"/>
+</g>
+<!-- __main__&#45;&gt;rest_viewer -->
+<g id="edge7" class="edge">
+<title>__main__&#45;&gt;rest_viewer</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M139.3,-717.68C216.79,-734.28 340.94,-760.95 342,-761.68 384.86,-791.16 368.23,-823.91 406,-859.68 413,-866.3 421.33,-872.26 429.71,-877.41"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="428.69,-879.25 434.92,-880.51 430.83,-875.64 428.69,-879.25"/>
+</g>
+<!-- __main__&#45;&gt;examples -->
+<g id="edge2" class="edge">
+<title>__main__&#45;&gt;examples</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M139.04,-704.68C159.86,-704.68 183.3,-704.68 204.6,-704.68"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="204.85,-706.78 210.85,-704.68 204.85,-702.58 204.85,-706.78"/>
+</g>
+<!-- examples&#45;&gt;urdf -->
+<g id="edge22" class="edge">
+<title>examples&#45;&gt;urdf</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M334.03,-704.68C448.25,-704.68 695.2,-704.68 819.04,-704.68"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="819.21,-706.78 825.21,-704.68 819.21,-702.58 819.21,-706.78"/>
+</g>
+<!-- examples&#45;&gt;goals -->
+<g id="edge19" class="edge">
+<title>examples&#45;&gt;goals</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M334.2,-716.77C410.73,-732.13 533.54,-757.18 543,-761.68 572.4,-775.65 571.6,-791.76 600,-807.68 604.73,-810.32 609.75,-812.8 614.89,-815.09"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="614.15,-817.06 620.49,-817.51 615.81,-813.2 614.15,-817.06"/>
+</g>
+<!-- examples&#45;&gt;ready -->
+<g id="edge20" class="edge">
+<title>examples&#45;&gt;ready</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M322.58,-722.84C329.39,-726.3 336.07,-730.24 342,-734.68 377.37,-761.11 369.71,-785.51 406,-810.68 407.44,-811.67 408.92,-812.63 410.44,-813.55"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="409.48,-815.42 415.73,-816.56 411.55,-811.77 409.48,-815.42"/>
+</g>
+<!-- examples&#45;&gt;rest -->
+<g id="edge21" class="edge">
+<title>examples&#45;&gt;rest</title>
+<path fill="none" stroke="#cf222e" stroke-dasharray="5,2" d="M334.19,-707.47C389.12,-710.78 472.06,-717.71 543,-731.68 648.96,-752.53 768.89,-791.68 837.27,-815.55"/>
+<polygon fill="#cf222e" stroke="#cf222e" points="836.96,-817.66 843.32,-817.66 838.35,-813.7 836.96,-817.66"/>
+</g>
+</g>
+</svg>
+</div>
+<div class='tw'><table><tr><th>Layer</th><th class='num'>Lines</th><th></th><th class='num'>pure</th><th class='num'>pure-given-arm</th><th class='num'>impure</th></tr><tr><td><b>generators</b><br><span class='small muted'>blobs, orientations, sampling</span></td><td class='num'>426</td><td><span class='bar' style='width:12px'></span></td><td class='num'>27</td><td class='num'>1</td><td class='num'>0</td></tr><tr><td><b>contract</b><br><span class='small muted'>arm, codes, configurations</span></td><td class='num'>813</td><td><span class='bar' style='width:23px'></span></td><td class='num'>38</td><td class='num'>2</td><td class='num'>0</td></tr><tr><td><b>engine</b><br><span class='small muted'>analyze, joint_space, reach</span></td><td class='num'>1,016</td><td><span class='bar' style='width:29px'></span></td><td class='num'>37</td><td class='num'>3</td><td class='num'>5</td></tr><tr><td><b>results</b><br><span class='small muted'>workspace</span></td><td class='num'>612</td><td><span class='bar' style='width:18px'></span></td><td class='num'>71</td><td class='num'>0</td><td class='num'>2</td></tr><tr><td><b>arms</b><br><span class='small muted'>robots.five_bar_pan, robots.five_bar_pan_cpp, robots.five_bar_pan_hook, robots.planar, robots.spatial, urdf</span></td><td class='num'>2,254</td><td><span class='bar' style='width:65px'></span></td><td class='num'>94</td><td class='num'>0</td><td class='num'>10</td></tr><tr><td><b>viewers</b><br><span class='small muted'>overlay, plots, viewer</span></td><td class='num'>2,202</td><td><span class='bar' style='width:63px'></span></td><td class='num'>104</td><td class='num'>4</td><td class='num'>23</td></tr><tr><td><b>consumers</b><br><span class='small muted'>camera_view, goals, mounting, mounting_viewer, pick_viewer, placement, placement_viewer, ready, ready_viewer, rest, rest_plots, rest_viewer</span></td><td class='num'>7,639</td><td><span class='bar' style='width:220px'></span></td><td class='num'>281</td><td class='num'>16</td><td class='num'>114</td></tr><tr><td><b>cli</b><br><span class='small muted'>__init__, __main__, examples</span></td><td class='num'>473</td><td><span class='bar' style='width:14px'></span></td><td class='num'>5</td><td class='num'>0</td><td class='num'>6</td></tr></table></div>
+<p class="small muted">Pure = numpy in → numpy out: no I/O, viser, matplotlib, threads, globals or unseeded randomness (a clock read for
+<code>timings</code> allowed). Pure-given-arm = calls the arm's FK/IK. Heuristic audit: conservative on I/O, lenient on
+<code>self</code> mutation in methods.</p>
+
+<h3>Upward imports (a lower layer reaching up)</h3>
+<ul class="tight small"><li><code>analyze</code> (engine) → <code>viewer</code> (viewers), lazy</li><li><code>analyze</code> (engine) → <code>workspace</code> (results), lazy</li><li><code>placement_viewer</code> (consumers) → <code>__init__</code> (cli), lazy</li><li><code>ready_viewer</code> (consumers) → <code>__main__</code> (cli), lazy</li><li><code>ready_viewer</code> (consumers) → <code>examples</code> (cli), lazy</li><li><code>sampling</code> (generators) → <code>arm</code> (contract), eager</li></ul>
+<p class="small">The one that matters for generators: <code>sampling → arm</code> (<code>sampling.py:26</code>), which is why today's generators
+cannot be lifted out as they are. <code>analyze → viewer / workspace</code> are lazy convenience methods (<code>display()</code>,
+<code>workspace()</code>): fine.</p>
+
+<h3>Where point and orientation generation lives</h3>
+<div class='tw'><table>
+<tr><th>What</th><th>Where</th><th>Note</th></tr>
+<tr><td>Tilt rings × rolls</td><td><code>orientations.py:62</code> (<code>_frame_from_z</code> :20, <code>_rot_z</code> :30)</td><td>generator and type in one class; levels = tilt tests (:48, :53)</td></tr>
+<tr><td>FK cloud → shape → lattice</td><td><code>sampling.py:53, :168, :194, :69, :114</code></td><td>pure except <code>fk_cloud</code>; the module imports <code>Arm</code></td></tr>
+<tr><td>Step, bbox, lattice counts</td><td><code>analyze.py:262-281</code></td><td>generator logic inside <code>analyze()</code></td></tr>
+<tr><td>Ask-here box</td><td><code>viewer.py:77-117</code></td><td>rpy, quaternion, lattice and orientation set inside the viewer</td></tr>
+<tr><td>Placement</td><td><code>placement.py:111-189</code></td><td>rpy, pose, a 2nd Fibonacci copy (differs by 2e-14), <code>WorkBox</code></td></tr>
+<tr><td>Ready / goals</td><td><code>ready.py:102-361</code>, <code>goals.py:221-260</code></td><td>surface points, tool-down set; <span class="bad">3 raw <code>arm.inverse</code> call sites</span> outside the engine with weaker re-checks</td></tr>
+</table></div>
+
+<h3>Duplicated helpers</h3>
+<div class='tw'><table><tr><th>Helper</th><th class='num'>Copies</th><th>Where (file:line)</th></tr><tr><td>roll/pitch/yaw -&gt; rotation matrix (robot_msgs.geometry.rotations.euler_to_matrix exists)</td><td class='num'>3</td><td><code>viewer.rpy_matrix</code> <span class='muted small'>src/robot_reach/viewer.py:77</span><br><code>placement.rpy_matrices</code> <span class='muted small'>src/robot_reach/placement.py:111</span><br><code>urdf.rpy_matrix</code> <span class='muted small'>src/robot_reach/urdf.py:74</span></td></tr><tr><td>rotation matrix -&gt; roll/pitch/yaw (robot_msgs: matrix_to_euler)</td><td class='num'>1</td><td><code>viewer.matrix_rpy</code> <span class='muted small'>src/robot_reach/viewer.py:86</span></td></tr><tr><td>quaternion -&gt; rotation matrix (robot_msgs: quat_to_matrix)</td><td class='num'>1</td><td><code>viewer.wxyz_matrix</code> <span class='muted small'>src/robot_reach/viewer.py:97</span></td></tr><tr><td>rotation matrix -&gt; wxyz quaternion (all three already call robot_msgs)</td><td class='num'>3</td><td><code>viewer._wxyz</code> <span class='muted small'>src/robot_reach/viewer.py:63</span><br><code>rest_viewer._wxyz</code> <span class='muted small'>src/robot_reach/rest_viewer.py:35</span><br><code>pick_viewer._wxyz</code> <span class='muted small'>src/robot_reach/pick_viewer.py:183</span></td></tr><tr><td>Fibonacci sphere directions (graspnet generate_views)</td><td class='num'>2</td><td><code>sampling._sphere_directions</code> <span class='muted small'>src/robot_reach/sampling.py:114</span><br><code>placement._sphere_directions</code> <span class='muted small'>src/robot_reach/placement.py:183</span></td></tr><tr><td>frame from one axis (v1 get_rotation_matrix_from_z, grasping _plane_basis)</td><td class='num'>2</td><td><code>orientations._frame_from_z</code> <span class='muted small'>src/robot_reach/orientations.py:20</span><br><code>ready.Workspace.axes</code> <span class='muted small'>src/robot_reach/ready.py:151</span></td></tr><tr><td>tool straight down at a yaw (a 1-ring orientation set)</td><td class='num'>2</td><td><code>ready.tool_down</code> <span class='muted small'>src/robot_reach/ready.py:342</span><br><code>examples/point_sets.top_down_pose</code> <span class='muted small'>(docs/proposals/point_sets.py)</span></td></tr><tr><td>box lattice in its own frame, then posed</td><td class='num'>4</td><td><code>sampling.Box.grid</code> <span class='muted small'>src/robot_reach/sampling.py:69</span><br><code>viewer.box_positions</code> <span class='muted small'>src/robot_reach/viewer.py:114</span><br><code>placement.WorkBox.local_points</code> <span class='muted small'>src/robot_reach/placement.py:145</span><br><code>ready.Workspace.points</code> <span class='muted small'>src/robot_reach/ready.py:165</span></td></tr><tr><td>rotation about one axis</td><td class='num'>5</td><td><code>orientations._rot_z</code> <span class='muted small'>src/robot_reach/orientations.py:30</span><br><code>robots.five_bar_pan.rx</code> <span class='muted small'>src/robot_reach/robots/five_bar_pan.py:260</span><br><code>robots.five_bar_pan.ry</code> <span class='muted small'>src/robot_reach/robots/five_bar_pan.py:265</span><br><code>urdf._rotations</code> <span class='muted small'>src/robot_reach/urdf.py:309</span><br><code>robots.five_bar_pan.rodrigues</code> <span class='muted small'>src/robot_reach/robots/five_bar_pan.py:244</span></td></tr><tr><td>wrap joints into limits (+-2pi twin)</td><td class='num'>3</td><td><code>reach._wrap_into_limits</code> <span class='muted small'>src/robot_reach/reach.py:41</span><br><code>urdf.into_limits</code> <span class='muted small'>src/robot_reach/urdf.py:492</span><br><code>rest.wrap_into_limits</code> <span class='muted small'>src/robot_reach/rest.py:693</span></td></tr><tr><td>a &#x27;workspace&#x27; box type</td><td class='num'>5</td><td><code>sampling.Box</code> <span class='muted small'>src/robot_reach/sampling.py:63</span><br><code>placement.WorkBox</code> <span class='muted small'>src/robot_reach/placement.py:133</span><br><code>ready.Workspace</code> <span class='muted small'>src/robot_reach/ready.py:102</span><br><code>goals.Workspace</code> <span class='muted small'>src/robot_reach/goals.py:59</span><br><code>mounting.Belt</code> <span class='muted small'>src/robot_reach/mounting.py:138</span></td></tr></table></div>
+
+<h3>v1 compared</h3>
+<div class='tw'><table><tr><th></th><th>v1 bam_reach (Jul 2026)</th><th>v2 robot_reach today</th></tr>
+<tr><td>Folder</td><td><code>generators/{point,view,pose}_generators.py</code> beside the analysis</td><td>none: spread over orientations, sampling, analyze, viewer, placement, ready</td></tr>
+<tr><td>Deps</td><td>transforms3d; drawing in the generator module</td><td>numpy only</td></tr>
+<tr><td>Style</td><td>loops, <code>List[np.ndarray]</code>, generator classes + SaveableMixin</td><td>vectorised arrays, no generator classes</td></tr>
+<tr><td>Reuse</td><td>copied into bam grasping; graspnet had its own</td><td>not importable without viewer / placement modules</td></tr></table></div>
+
+<h2>2. Before and after</h2>
+<h3>Before: generator logic in six places, copied into two more (red = a copy or a stray IK call)</h3>
+<div class="figure narrow"><svg class="graph"
+ viewBox="0.00 0.00 593.50 668.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 664)">
+<title>before</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-664 589.5,-664 589.5,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_rr</title>
+<path fill="#f6f8fa" stroke="#d0d7de" d="M34.5,-182C34.5,-182 565.5,-182 565.5,-182 571.5,-182 577.5,-188 577.5,-194 577.5,-194 577.5,-640 577.5,-640 577.5,-646 571.5,-652 565.5,-652 565.5,-652 34.5,-652 34.5,-652 28.5,-652 22.5,-646 22.5,-640 22.5,-640 22.5,-194 22.5,-194 22.5,-188 28.5,-182 34.5,-182"/>
+<text text-anchor="middle" x="300" y="-636.8" font-family="Helvetica,sans-Serif" font-size="14.00">robot_reach (15,435 lines)</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_gen</title>
+<path fill="#d9f2e3" stroke="#d0d7de" d="M387.5,-407C387.5,-407 557.5,-407 557.5,-407 563.5,-407 569.5,-413 569.5,-419 569.5,-419 569.5,-552 569.5,-552 569.5,-558 563.5,-564 557.5,-564 557.5,-564 387.5,-564 387.5,-564 381.5,-564 375.5,-558 375.5,-552 375.5,-552 375.5,-419 375.5,-419 375.5,-413 381.5,-407 387.5,-407"/>
+<text text-anchor="middle" x="472.5" y="-548.8" font-family="Helvetica,sans-Serif" font-size="14.00">generators (426)</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_eng</title>
+<path fill="#fde9c8" stroke="#d0d7de" d="M45.5,-492C45.5,-492 258.5,-492 258.5,-492 264.5,-492 270.5,-498 270.5,-504 270.5,-504 270.5,-609 270.5,-609 270.5,-615 264.5,-621 258.5,-621 258.5,-621 45.5,-621 45.5,-621 39.5,-621 33.5,-615 33.5,-609 33.5,-609 33.5,-504 33.5,-504 33.5,-498 39.5,-492 45.5,-492"/>
+<text text-anchor="middle" x="152" y="-605.8" font-family="Helvetica,sans-Serif" font-size="14.00">engine</text>
+</g>
+<g id="clust4" class="cluster">
+<title>cluster_view</title>
+<path fill="#f2f2f2" stroke="#d0d7de" d="M42.5,-401C42.5,-401 261.5,-401 261.5,-401 267.5,-401 273.5,-407 273.5,-413 273.5,-413 273.5,-472 273.5,-472 273.5,-478 267.5,-484 261.5,-484 261.5,-484 42.5,-484 42.5,-484 36.5,-484 30.5,-478 30.5,-472 30.5,-472 30.5,-413 30.5,-413 30.5,-407 36.5,-401 42.5,-401"/>
+<text text-anchor="middle" x="152" y="-468.8" font-family="Helvetica,sans-Serif" font-size="14.00">viewer</text>
+</g>
+<g id="clust5" class="cluster">
+<title>cluster_cons</title>
+<path fill="#fbdada" stroke="#d0d7de" d="M51,-236C51,-236 546,-236 546,-236 552,-236 558,-242 558,-248 558,-248 558,-381 558,-381 558,-387 552,-393 546,-393 546,-393 51,-393 51,-393 45,-393 39,-387 39,-381 39,-381 39,-248 39,-248 39,-242 45,-236 51,-236"/>
+<text text-anchor="middle" x="298.5" y="-377.8" font-family="Helvetica,sans-Serif" font-size="14.00">consumers (7,639)</text>
+</g>
+<g id="clust6" class="cluster">
+<title>cluster_bam</title>
+<path fill="#eee6f7" stroke="#d0d7de" d="M379,-51C379,-51 567,-51 567,-51 573,-51 579,-57 579,-63 579,-63 579,-122 579,-122 579,-128 573,-134 567,-134 567,-134 379,-134 379,-134 373,-134 367,-128 367,-122 367,-122 367,-63 367,-63 367,-57 373,-51 379,-51"/>
+<text text-anchor="middle" x="473" y="-118.8" font-family="Helvetica,sans-Serif" font-size="14.00">bam_ws: bam_grasp_viewer</text>
+</g>
+<g id="clust7" class="cluster">
+<title>cluster_v1</title>
+<path fill="none" stroke="#8c959f" stroke-dasharray="5,2" d="M50,-91C50,-91 254,-91 254,-91 260,-91 266,-97 266,-103 266,-103 266,-162 266,-162 266,-168 260,-174 254,-174 254,-174 50,-174 50,-174 44,-174 38,-168 38,-162 38,-162 38,-103 38,-103 38,-97 44,-91 50,-91"/>
+<text text-anchor="middle" x="152" y="-158.8" font-family="Helvetica,sans-Serif" font-size="14.00">bam_reach v1 (donor)</text>
+</g>
+<g id="clust8" class="cluster">
+<title>cluster_gn</title>
+<path fill="none" stroke="#8c959f" stroke-dasharray="5,2" d="M20,-8C20,-8 284,-8 284,-8 290,-8 296,-14 296,-20 296,-20 296,-71 296,-71 296,-77 290,-83 284,-83 284,-83 20,-83 20,-83 14,-83 8,-77 8,-71 8,-71 8,-20 8,-20 8,-14 14,-8 20,-8"/>
+<text text-anchor="middle" x="152" y="-67.8" font-family="Helvetica,sans-Serif" font-size="14.00">graspnetAPI</text>
+</g>
+<!-- orient -->
+<g id="node1" class="node">
+<title>orient</title>
+<path fill="white" stroke="#8c959f" d="M530.5,-533C530.5,-533 414.5,-533 414.5,-533 408.5,-533 402.5,-527 402.5,-521 402.5,-521 402.5,-501 402.5,-501 402.5,-495 408.5,-489 414.5,-489 414.5,-489 530.5,-489 530.5,-489 536.5,-489 542.5,-495 542.5,-501 542.5,-501 542.5,-521 542.5,-521 542.5,-527 536.5,-533 530.5,-533"/>
+<text text-anchor="middle" x="472.5" y="-520.2" font-family="Helvetica,sans-Serif" font-size="11.00">orientations.py</text>
+<text text-anchor="middle" x="472.5" y="-508.2" font-family="Helvetica,sans-Serif" font-size="11.00">OrientationSet.sample</text>
+<text text-anchor="middle" x="472.5" y="-496.2" font-family="Helvetica,sans-Serif" font-size="11.00">_frame_from_z · _rot_z</text>
+</g>
+<!-- samp -->
+<g id="node2" class="node">
+<title>samp</title>
+<path fill="white" stroke="#8c959f" d="M549.5,-471C549.5,-471 395.5,-471 395.5,-471 389.5,-471 383.5,-465 383.5,-459 383.5,-459 383.5,-427 383.5,-427 383.5,-421 389.5,-415 395.5,-415 395.5,-415 549.5,-415 549.5,-415 555.5,-415 561.5,-421 561.5,-427 561.5,-427 561.5,-459 561.5,-459 561.5,-465 555.5,-471 549.5,-471"/>
+<text text-anchor="middle" x="472.5" y="-458.2" font-family="Helvetica,sans-Serif" font-size="11.00">sampling.py</text>
+<text text-anchor="middle" x="472.5" y="-446.2" font-family="Helvetica,sans-Serif" font-size="11.00">Box.grid · fit_grid · fit_shapes</text>
+<text text-anchor="middle" x="472.5" y="-434.2" font-family="Helvetica,sans-Serif" font-size="11.00">_sphere_directions</text>
+<text text-anchor="middle" x="472.5" y="-422.2" font-family="Helvetica,sans-Serif" font-size="11.00">fk_cloud (imports Arm)</text>
+</g>
+<!-- reach -->
+<g id="node4" class="node">
+<title>reach</title>
+<path fill="white" stroke="#8c959f" d="M250.5,-536C250.5,-536 53.5,-536 53.5,-536 47.5,-536 41.5,-530 41.5,-524 41.5,-524 41.5,-512 41.5,-512 41.5,-506 47.5,-500 53.5,-500 53.5,-500 250.5,-500 250.5,-500 256.5,-500 262.5,-506 262.5,-512 262.5,-512 262.5,-524 262.5,-524 262.5,-530 256.5,-536 250.5,-536"/>
+<text text-anchor="middle" x="152" y="-521.2" font-family="Helvetica,sans-Serif" font-size="11.00">reach.py</text>
+<text text-anchor="middle" x="152" y="-509.2" font-family="Helvetica,sans-Serif" font-size="11.00">reach_map · levels() (tilt&#45;ring masks)</text>
+</g>
+<!-- samp&#45;&gt;reach -->
+<!-- analyze -->
+<g id="node3" class="node">
+<title>analyze</title>
+<path fill="white" stroke="#8c959f" d="M222.5,-590C222.5,-590 81.5,-590 81.5,-590 75.5,-590 69.5,-584 69.5,-578 69.5,-578 69.5,-566 69.5,-566 69.5,-560 75.5,-554 81.5,-554 81.5,-554 222.5,-554 222.5,-554 228.5,-554 234.5,-560 234.5,-566 234.5,-566 234.5,-578 234.5,-578 234.5,-584 228.5,-590 222.5,-590"/>
+<text text-anchor="middle" x="152" y="-575.2" font-family="Helvetica,sans-Serif" font-size="11.00">analyze.py:262&#45;281</text>
+<text text-anchor="middle" x="152" y="-563.2" font-family="Helvetica,sans-Serif" font-size="11.00">step · bbox · lattice counts</text>
+</g>
+<!-- analyze&#45;&gt;orient -->
+<g id="edge2" class="edge">
+<title>analyze&#45;&gt;orient</title>
+<path fill="none" stroke="#57606a" d="M234.63,-567.83C270.34,-564.95 312.54,-560.11 350,-552 369.52,-547.77 390.28,-541.47 409.02,-535.07"/>
+<polygon fill="#57606a" stroke="#57606a" points="409.78,-537.03 414.76,-533.08 408.41,-533.06 409.78,-537.03"/>
+</g>
+<!-- analyze&#45;&gt;samp -->
+<g id="edge1" class="edge">
+<title>analyze&#45;&gt;samp</title>
+<path fill="none" stroke="#57606a" d="M234.59,-564.6C255.36,-560.6 277.13,-554.44 296,-545 334.26,-525.86 330.32,-502.03 367,-480 370.55,-477.87 374.24,-475.84 378.02,-473.9"/>
+<polygon fill="#57606a" stroke="#57606a" points="379.17,-475.67 383.62,-471.13 377.31,-471.91 379.17,-475.67"/>
+</g>
+<!-- reach&#45;&gt;orient -->
+<g id="edge3" class="edge">
+<title>reach&#45;&gt;orient</title>
+<path fill="none" stroke="#57606a" d="M262.61,-515.59C306.51,-514.63 355.99,-513.54 395.78,-512.66"/>
+<polygon fill="#57606a" stroke="#57606a" points="396.13,-514.76 402.08,-512.53 396.04,-510.56 396.13,-514.76"/>
+</g>
+<!-- viewer -->
+<g id="node5" class="node">
+<title>viewer</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M253.5,-453C253.5,-453 50.5,-453 50.5,-453 44.5,-453 38.5,-447 38.5,-441 38.5,-441 38.5,-421 38.5,-421 38.5,-415 44.5,-409 50.5,-409 50.5,-409 253.5,-409 253.5,-409 259.5,-409 265.5,-415 265.5,-421 265.5,-421 265.5,-441 265.5,-441 265.5,-447 259.5,-453 253.5,-453"/>
+<text text-anchor="middle" x="152" y="-440.2" font-family="Helvetica,sans-Serif" font-size="11.00">viewer.py:77&#45;117</text>
+<text text-anchor="middle" x="152" y="-428.2" font-family="Helvetica,sans-Serif" font-size="11.00">rpy_matrix · matrix_rpy · wxyz_matrix</text>
+<text text-anchor="middle" x="152" y="-416.2" font-family="Helvetica,sans-Serif" font-size="11.00">box_orientations · box_positions</text>
+</g>
+<!-- viewer&#45;&gt;orient -->
+<g id="edge5" class="edge">
+<title>viewer&#45;&gt;orient</title>
+<path fill="none" stroke="#57606a" d="M240.87,-453.07C289.7,-465.34 349.81,-480.43 396.42,-492.14"/>
+<polygon fill="#57606a" stroke="#57606a" points="395.99,-494.2 402.32,-493.62 397.01,-490.13 395.99,-494.2"/>
+</g>
+<!-- viewer&#45;&gt;samp -->
+<g id="edge6" class="edge">
+<title>viewer&#45;&gt;samp</title>
+<path fill="none" stroke="#57606a" d="M265.74,-435.25C302.28,-436.62 342.4,-438.14 377.43,-439.46"/>
+<polygon fill="#57606a" stroke="#57606a" points="377.39,-441.56 383.46,-439.68 377.54,-437.36 377.39,-441.56"/>
+</g>
+<!-- placement -->
+<g id="node6" class="node">
+<title>placement</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M231,-362C231,-362 73,-362 73,-362 67,-362 61,-356 61,-350 61,-350 61,-318 61,-318 61,-312 67,-306 73,-306 73,-306 231,-306 231,-306 237,-306 243,-312 243,-318 243,-318 243,-350 243,-350 243,-356 237,-362 231,-362"/>
+<text text-anchor="middle" x="152" y="-349.2" font-family="Helvetica,sans-Serif" font-size="11.00">placement.py:111&#45;189</text>
+<text text-anchor="middle" x="152" y="-337.2" font-family="Helvetica,sans-Serif" font-size="11.00">rpy_matrices · pose_matrix</text>
+<text text-anchor="middle" x="152" y="-325.2" font-family="Helvetica,sans-Serif" font-size="11.00">_sphere_directions (2nd copy)</text>
+<text text-anchor="middle" x="152" y="-313.2" font-family="Helvetica,sans-Serif" font-size="11.00">WorkBox</text>
+</g>
+<!-- placement&#45;&gt;samp -->
+<g id="edge7" class="edge">
+<title>placement&#45;&gt;samp</title>
+<path fill="none" stroke="#57606a" d="M235.02,-362.07C280.54,-377.65 337.16,-397.02 383.58,-412.91"/>
+<polygon fill="#57606a" stroke="#57606a" points="383.12,-414.97 389.48,-414.93 384.48,-411 383.12,-414.97"/>
+</g>
+<!-- ready -->
+<g id="node7" class="node">
+<title>ready</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M245,-288C245,-288 59,-288 59,-288 53,-288 47,-282 47,-276 47,-276 47,-256 47,-256 47,-250 53,-244 59,-244 59,-244 245,-244 245,-244 251,-244 257,-250 257,-256 257,-256 257,-276 257,-276 257,-282 251,-288 245,-288"/>
+<text text-anchor="middle" x="152" y="-275.2" font-family="Helvetica,sans-Serif" font-size="11.00">ready.py:102&#45;361</text>
+<text text-anchor="middle" x="152" y="-263.2" font-family="Helvetica,sans-Serif" font-size="11.00">Workspace.points/axes · tool_down</text>
+<text text-anchor="middle" x="152" y="-251.2" font-family="Helvetica,sans-Serif" font-size="11.00">candidates: raw arm.inverse</text>
+</g>
+<!-- goals -->
+<g id="node8" class="node">
+<title>goals</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M538,-284C538,-284 407,-284 407,-284 401,-284 395,-278 395,-272 395,-272 395,-260 395,-260 395,-254 401,-248 407,-248 407,-248 538,-248 538,-248 544,-248 550,-254 550,-260 550,-260 550,-272 550,-272 550,-278 544,-284 538,-284"/>
+<text text-anchor="middle" x="472.5" y="-269.2" font-family="Helvetica,sans-Serif" font-size="11.00">goals.py:221&#45;260</text>
+<text text-anchor="middle" x="472.5" y="-257.2" font-family="Helvetica,sans-Serif" font-size="11.00">raw arm.inverse + check</text>
+</g>
+<!-- ready&#45;&gt;goals -->
+<g id="edge8" class="edge">
+<title>ready&#45;&gt;goals</title>
+<path fill="none" stroke="#57606a" d="M257.29,-266C299.82,-266 348.32,-266 388.4,-266"/>
+<polygon fill="#57606a" stroke="#57606a" points="388.76,-268.1 394.76,-266 388.76,-263.9 388.76,-268.1"/>
+</g>
+<!-- urdf -->
+<g id="node9" class="node">
+<title>urdf</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M237.5,-226C237.5,-226 66.5,-226 66.5,-226 60.5,-226 54.5,-220 54.5,-214 54.5,-214 54.5,-202 54.5,-202 54.5,-196 60.5,-190 66.5,-190 66.5,-190 237.5,-190 237.5,-190 243.5,-190 249.5,-196 249.5,-202 249.5,-202 249.5,-214 249.5,-214 249.5,-220 243.5,-226 237.5,-226"/>
+<text text-anchor="middle" x="152" y="-205.2" font-family="Helvetica,sans-Serif" font-size="11.00">urdf.py:74 rpy_matrix (3rd copy)</text>
+</g>
+<!-- grasp -->
+<g id="node10" class="node">
+<title>grasp</title>
+<path fill="#fff0f0" stroke="#cf222e" d="M552,-103C552,-103 393,-103 393,-103 387,-103 381,-97 381,-91 381,-91 381,-71 381,-71 381,-65 387,-59 393,-59 393,-59 552,-59 552,-59 558,-59 564,-65 564,-71 564,-71 564,-91 564,-91 564,-97 558,-103 552,-103"/>
+<text text-anchor="middle" x="472.5" y="-90.2" font-family="Helvetica,sans-Serif" font-size="11.00">proposals.py</text>
+<text text-anchor="middle" x="472.5" y="-78.2" font-family="Helvetica,sans-Serif" font-size="11.00">_plane_basis (NaN for n = +y)</text>
+<text text-anchor="middle" x="472.5" y="-66.2" font-family="Helvetica,sans-Serif" font-size="11.00">_rays · _project</text>
+</g>
+<!-- v1 -->
+<g id="node11" class="node">
+<title>v1</title>
+<path fill="white" stroke="#8c959f" d="M246,-143C246,-143 58,-143 58,-143 52,-143 46,-137 46,-131 46,-131 46,-111 46,-111 46,-105 52,-99 58,-99 58,-99 246,-99 246,-99 252,-99 258,-105 258,-111 258,-111 258,-131 258,-131 258,-137 252,-143 246,-143"/>
+<text text-anchor="middle" x="152" y="-130.2" font-family="Helvetica,sans-Serif" font-size="11.00">generators/</text>
+<text text-anchor="middle" x="152" y="-118.2" font-family="Helvetica,sans-Serif" font-size="11.00">point_generators · view_generators</text>
+<text text-anchor="middle" x="152" y="-106.2" font-family="Helvetica,sans-Serif" font-size="11.00">pose_generators (transforms3d)</text>
+</g>
+<!-- v1&#45;&gt;orient -->
+<g id="edge9" class="edge">
+<title>v1&#45;&gt;orient</title>
+<path fill="none" stroke="#57606a" stroke-dasharray="5,2" d="M246.01,-143.09C264.75,-151.34 282.74,-162.61 296,-178 386,-282.46 272.34,-379.74 367,-480 375.13,-488.61 385.53,-494.87 396.61,-499.4"/>
+<polygon fill="#57606a" stroke="#57606a" points="396.1,-501.45 402.45,-501.62 397.59,-497.53 396.1,-501.45"/>
+<text text-anchor="middle" x="331.5" y="-457.8" font-family="Helvetica,sans-Serif" font-size="9.00">became</text>
+</g>
+<!-- v1&#45;&gt;grasp -->
+<g id="edge10" class="edge">
+<title>v1&#45;&gt;grasp</title>
+<path fill="none" stroke="#57606a" stroke-dasharray="5,2" d="M258.17,-107.79C295.68,-103.08 337.74,-97.8 374.53,-93.18"/>
+<polygon fill="#57606a" stroke="#57606a" points="375.17,-95.21 380.86,-92.38 374.64,-91.05 375.17,-95.21"/>
+<text text-anchor="middle" x="331.5" y="-101.8" font-family="Helvetica,sans-Serif" font-size="9.00">copied</text>
+</g>
+<!-- gn -->
+<g id="node12" class="node">
+<title>gn</title>
+<path fill="white" stroke="#8c959f" d="M276,-52C276,-52 28,-52 28,-52 22,-52 16,-46 16,-40 16,-40 16,-28 16,-28 16,-22 22,-16 28,-16 28,-16 276,-16 276,-16 282,-16 288,-22 288,-28 288,-28 288,-40 288,-40 288,-46 282,-52 276,-52"/>
+<text text-anchor="middle" x="152" y="-37.2" font-family="Helvetica,sans-Serif" font-size="11.00">utils.py</text>
+<text text-anchor="middle" x="152" y="-25.2" font-family="Helvetica,sans-Serif" font-size="11.00">generate_views · viewpoint_params_to_matrix</text>
+</g>
+<!-- gn&#45;&gt;grasp -->
+<g id="edge11" class="edge">
+<title>gn&#45;&gt;grasp</title>
+<path fill="none" stroke="#57606a" stroke-dasharray="5,2" d="M275.23,-52.04C308.12,-56.89 343.25,-62.07 374.55,-66.69"/>
+<polygon fill="#57606a" stroke="#57606a" points="374.52,-68.81 380.76,-67.61 375.13,-64.66 374.52,-68.81"/>
+<text text-anchor="middle" x="331.5" y="-63.8" font-family="Helvetica,sans-Serif" font-size="9.00">copied</text>
+</g>
+</g>
+</svg>
+</div>
+<h3>After (P2 + P5): one numpy-only package, one typed boundary (arrows = imports)</h3>
+<div class="figure narrow"><svg class="graph"
+ viewBox="0.00 0.00 733.00 582.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 578)">
+<title>after</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-578 729,-578 729,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_gen</title>
+<path fill="#d9f2e3" stroke="#1e8a4c" d="M20,-323C20,-323 541,-323 541,-323 547,-323 553,-329 553,-335 553,-335 553,-554 553,-554 553,-560 547,-566 541,-566 541,-566 20,-566 20,-566 14,-566 8,-560 8,-554 8,-554 8,-335 8,-335 8,-329 14,-323 20,-323"/>
+<text text-anchor="middle" x="280.5" y="-330.8" font-family="Helvetica,sans-Serif" font-size="14.00">robot_generators (numpy only, ~420 lines; step 1: robot_reach/generators/)</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_rr</title>
+<path fill="#f6f8fa" stroke="#d0d7de" d="M67,-8C67,-8 481,-8 481,-8 487,-8 493,-14 493,-20 493,-20 493,-303 493,-303 493,-309 487,-315 481,-315 481,-315 67,-315 67,-315 61,-315 55,-309 55,-303 55,-303 55,-20 55,-20 55,-14 61,-8 67,-8"/>
+<text text-anchor="middle" x="274" y="-15.8" font-family="Helvetica,sans-Serif" font-size="14.00">robot_reach</text>
+</g>
+<!-- frames -->
+<g id="node1" class="node">
+<title>frames</title>
+<path fill="white" stroke="#8c959f" d="M529.5,-558C529.5,-558 314.5,-558 314.5,-558 308.5,-558 302.5,-552 302.5,-546 302.5,-546 302.5,-526 302.5,-526 302.5,-520 308.5,-514 314.5,-514 314.5,-514 529.5,-514 529.5,-514 535.5,-514 541.5,-520 541.5,-526 541.5,-526 541.5,-546 541.5,-546 541.5,-552 535.5,-558 529.5,-558"/>
+<text text-anchor="middle" x="422" y="-545.2" font-family="Helvetica,sans-Serif" font-size="11.00">frames.py</text>
+<text text-anchor="middle" x="422" y="-533.2" font-family="Helvetica,sans-Serif" font-size="11.00">frames_from_axis · rotations_about_axis</text>
+<text text-anchor="middle" x="422" y="-521.2" font-family="Helvetica,sans-Serif" font-size="11.00">rodrigues · plane_basis · pose(s)</text>
+</g>
+<!-- gorient -->
+<g id="node2" class="node">
+<title>gorient</title>
+<path fill="white" stroke="#8c959f" d="M532.5,-478C532.5,-478 305.5,-478 305.5,-478 299.5,-478 293.5,-472 293.5,-466 293.5,-466 293.5,-446 293.5,-446 293.5,-440 299.5,-434 305.5,-434 305.5,-434 532.5,-434 532.5,-434 538.5,-434 544.5,-440 544.5,-446 544.5,-446 544.5,-466 544.5,-466 544.5,-472 538.5,-478 532.5,-478"/>
+<text text-anchor="middle" x="419" y="-465.2" font-family="Helvetica,sans-Serif" font-size="11.00">orientations.py</text>
+<text text-anchor="middle" x="419" y="-453.2" font-family="Helvetica,sans-Serif" font-size="11.00">tilt_rings · rolls · fibonacci_directions</text>
+<text text-anchor="middle" x="419" y="-441.2" font-family="Helvetica,sans-Serif" font-size="11.00">within_angle · tilt_and_roll · view_rotations</text>
+</g>
+<!-- gorient&#45;&gt;frames -->
+<g id="edge12" class="edge">
+<title>gorient&#45;&gt;frames</title>
+<path fill="none" stroke="#57606a" d="M419.82,-478.31C420.17,-487.42 420.58,-498.15 420.95,-507.81"/>
+<polygon fill="#57606a" stroke="#57606a" points="418.86,-508.07 421.19,-513.98 423.06,-507.91 418.86,-508.07"/>
+</g>
+<!-- gpoints -->
+<g id="node3" class="node">
+<title>gpoints</title>
+<path fill="white" stroke="#8c959f" d="M526.5,-398C526.5,-398 311.5,-398 311.5,-398 305.5,-398 299.5,-392 299.5,-386 299.5,-386 299.5,-366 299.5,-366 299.5,-360 305.5,-354 311.5,-354 311.5,-354 526.5,-354 526.5,-354 532.5,-354 538.5,-360 538.5,-366 538.5,-366 538.5,-386 538.5,-386 538.5,-392 532.5,-398 526.5,-398"/>
+<text text-anchor="middle" x="419" y="-385.2" font-family="Helvetica,sans-Serif" font-size="11.00">points.py</text>
+<text text-anchor="middle" x="419" y="-373.2" font-family="Helvetica,sans-Serif" font-size="11.00">box_lattice · posed · sphere/shell_lattice</text>
+<text text-anchor="middle" x="419" y="-361.2" font-family="Helvetica,sans-Serif" font-size="11.00">sphere_surface · fit_lattice · voxel_keys</text>
+</g>
+<!-- gpoints&#45;&gt;gorient -->
+<g id="edge13" class="edge">
+<title>gpoints&#45;&gt;gorient</title>
+<path fill="none" stroke="#57606a" d="M419,-398.31C419,-407.42 419,-418.15 419,-427.81"/>
+<polygon fill="#57606a" stroke="#57606a" points="416.9,-427.98 419,-433.98 421.1,-427.98 416.9,-427.98"/>
+</g>
+<!-- purity -->
+<g id="node4" class="node">
+<title>purity</title>
+<polygon fill="#eaf7ef" stroke="#8c959f" points="271.5,-394 154.5,-394 154.5,-358 277.5,-358 277.5,-388 271.5,-394"/>
+<polyline fill="none" stroke="#8c959f" points="271.5,-394 271.5,-388 "/>
+<polyline fill="none" stroke="#8c959f" points="277.5,-388 271.5,-388 "/>
+<text text-anchor="middle" x="216" y="-379.2" font-family="Helvetica,sans-Serif" font-size="11.00">tests/test_purity.py</text>
+<text text-anchor="middle" x="216" y="-367.2" font-family="Helvetica,sans-Serif" font-size="11.00">mutation&#45;tested</text>
+</g>
+<!-- sets -->
+<g id="node5" class="node">
+<title>sets</title>
+<path fill="#fff6cc" stroke="#b7791f" d="M381,-307C381,-307 143,-307 143,-307 137,-307 131,-301 131,-295 131,-295 131,-275 131,-275 131,-269 137,-263 143,-263 143,-263 381,-263 381,-263 387,-263 393,-269 393,-275 393,-275 393,-295 393,-295 393,-301 387,-307 381,-307"/>
+<text text-anchor="middle" x="262" y="-294.2" font-family="Helvetica,sans-Serif" font-size="11.00">PointSet · OrientationSet.from_rotations</text>
+<text text-anchor="middle" x="262" y="-282.2" font-family="Helvetica,sans-Serif" font-size="11.00">subsets: top_down / hemisphere / dexterous</text>
+<text text-anchor="middle" x="262" y="-270.2" font-family="Helvetica,sans-Serif" font-size="11.00">(empty = not tested)</text>
+</g>
+<!-- sets&#45;&gt;gorient -->
+<g id="edge1" class="edge">
+<title>sets&#45;&gt;gorient</title>
+<path fill="none" stroke="#57606a" d="M160.74,-307.03C154.35,-311.42 148.64,-316.68 144,-323 124.27,-349.87 122.96,-372.15 144,-398 162.75,-421.03 225.92,-435.05 287,-443.42"/>
+<polygon fill="#57606a" stroke="#57606a" points="287.05,-445.55 293.28,-444.26 287.61,-441.38 287.05,-445.55"/>
+</g>
+<!-- sets&#45;&gt;gpoints -->
+<g id="edge2" class="edge">
+<title>sets&#45;&gt;gpoints</title>
+<path fill="none" stroke="#57606a" d="M299.21,-307.09C322.39,-320.23 352.29,-337.18 376.42,-350.86"/>
+<polygon fill="#57606a" stroke="#57606a" points="375.53,-352.77 381.79,-353.91 377.6,-349.12 375.53,-352.77"/>
+</g>
+<!-- engine -->
+<g id="node6" class="node">
+<title>engine</title>
+<path fill="white" stroke="#8c959f" d="M446,-227C446,-227 216,-227 216,-227 210,-227 204,-221 204,-215 204,-215 204,-203 204,-203 204,-197 210,-191 216,-191 216,-191 446,-191 446,-191 452,-191 458,-197 458,-203 458,-203 458,-215 458,-215 458,-221 452,-227 446,-227"/>
+<text text-anchor="middle" x="331" y="-212.2" font-family="Helvetica,sans-Serif" font-size="11.00">reach_map(arm, positions, orientation_set)</text>
+<text text-anchor="middle" x="331" y="-200.2" font-family="Helvetica,sans-Serif" font-size="11.00">every IK re&#45;checked, a Code each</text>
+</g>
+<!-- engine&#45;&gt;sets -->
+<g id="edge3" class="edge">
+<title>engine&#45;&gt;sets</title>
+<path fill="none" stroke="#57606a" d="M315,-227.16C306.37,-236.42 295.54,-248.03 285.93,-258.34"/>
+<polygon fill="#57606a" stroke="#57606a" points="284.17,-257.15 281.61,-262.97 287.24,-260.01 284.17,-257.15"/>
+</g>
+<!-- results -->
+<g id="node7" class="node">
+<title>results</title>
+<path fill="white" stroke="#8c959f" d="M466.5,-151C466.5,-151 209.5,-151 209.5,-151 203.5,-151 197.5,-145 197.5,-139 197.5,-139 197.5,-127 197.5,-127 197.5,-121 203.5,-115 209.5,-115 209.5,-115 466.5,-115 466.5,-115 472.5,-115 478.5,-121 478.5,-127 478.5,-127 478.5,-139 478.5,-139 478.5,-145 472.5,-151 466.5,-151"/>
+<text text-anchor="middle" x="338" y="-130.2" font-family="Helvetica,sans-Serif" font-size="11.00">ReachMap · ReachResult · ReachableWorkspace</text>
+</g>
+<!-- results&#45;&gt;engine -->
+<g id="edge4" class="edge">
+<title>results&#45;&gt;engine</title>
+<path fill="none" stroke="#57606a" d="M336.38,-151.16C335.43,-161.16 334.23,-173.89 333.2,-184.77"/>
+<polygon fill="#57606a" stroke="#57606a" points="331.09,-184.76 332.61,-190.93 335.27,-185.15 331.09,-184.76"/>
+</g>
+<!-- viewers -->
+<g id="node8" class="node">
+<title>viewers</title>
+<path fill="white" stroke="#8c959f" d="M473,-75C473,-75 353,-75 353,-75 347,-75 341,-69 341,-63 341,-63 341,-51 341,-51 341,-45 347,-39 353,-39 353,-39 473,-39 473,-39 479,-39 485,-45 485,-51 485,-51 485,-63 485,-63 485,-69 479,-75 473,-75"/>
+<text text-anchor="middle" x="413" y="-54.2" font-family="Helvetica,sans-Serif" font-size="11.00">viewer · overlay · plots</text>
+</g>
+<!-- viewers&#45;&gt;results -->
+<g id="edge5" class="edge">
+<title>viewers&#45;&gt;results</title>
+<path fill="none" stroke="#57606a" d="M395.6,-75.16C384.91,-85.72 371.11,-99.33 359.7,-110.58"/>
+<polygon fill="#57606a" stroke="#57606a" points="358.1,-109.22 355.3,-114.93 361.05,-112.21 358.1,-109.22"/>
+</g>
+<!-- msgs -->
+<g id="node10" class="node">
+<title>msgs</title>
+<path fill="#e8eef8" stroke="#8c959f" d="M637.5,-155C637.5,-155 512.5,-155 512.5,-155 506.5,-155 500.5,-149 500.5,-143 500.5,-143 500.5,-123 500.5,-123 500.5,-117 506.5,-111 512.5,-111 512.5,-111 637.5,-111 637.5,-111 643.5,-111 649.5,-117 649.5,-123 649.5,-123 649.5,-143 649.5,-143 649.5,-149 643.5,-155 637.5,-155"/>
+<text text-anchor="middle" x="575" y="-142.2" font-family="Helvetica,sans-Serif" font-size="11.00">robot_msgs</text>
+<text text-anchor="middle" x="575" y="-130.2" font-family="Helvetica,sans-Serif" font-size="11.00">euler_to_matrix · quat_*</text>
+<text text-anchor="middle" x="575" y="-118.2" font-family="Helvetica,sans-Serif" font-size="11.00">Pose · Point</text>
+</g>
+<!-- viewers&#45;&gt;msgs -->
+<g id="edge8" class="edge">
+<title>viewers&#45;&gt;msgs</title>
+<path fill="none" stroke="#57606a" d="M450.57,-75.16C472.21,-85.04 499.71,-97.61 523.35,-108.41"/>
+<polygon fill="#57606a" stroke="#57606a" points="522.63,-110.38 528.96,-110.97 524.37,-106.56 522.63,-110.38"/>
+</g>
+<!-- consumers -->
+<g id="node9" class="node">
+<title>consumers</title>
+<path fill="white" stroke="#8c959f" d="M306.5,-75C306.5,-75 75.5,-75 75.5,-75 69.5,-75 63.5,-69 63.5,-63 63.5,-63 63.5,-51 63.5,-51 63.5,-45 69.5,-39 75.5,-39 75.5,-39 306.5,-39 306.5,-39 312.5,-39 318.5,-45 318.5,-51 318.5,-51 318.5,-63 318.5,-63 318.5,-69 312.5,-75 306.5,-75"/>
+<text text-anchor="middle" x="191" y="-60.2" font-family="Helvetica,sans-Serif" font-size="11.00">placement · ready · mounting · pick_viewer</text>
+<text text-anchor="middle" x="191" y="-48.2" font-family="Helvetica,sans-Serif" font-size="11.00">(P4 later: own packages)</text>
+</g>
+<!-- consumers&#45;&gt;sets -->
+<g id="edge7" class="edge">
+<title>consumers&#45;&gt;sets</title>
+<path fill="none" stroke="#57606a" d="M186.42,-75.05C178.82,-106.97 166.9,-177.07 193,-227 199.56,-239.54 210.18,-250.37 221.14,-259.12"/>
+<polygon fill="#57606a" stroke="#57606a" points="220.15,-261.01 226.19,-262.99 222.71,-257.67 220.15,-261.01"/>
+</g>
+<!-- consumers&#45;&gt;results -->
+<g id="edge6" class="edge">
+<title>consumers&#45;&gt;results</title>
+<path fill="none" stroke="#57606a" d="M225.09,-75.16C247.08,-86.23 275.74,-100.66 298.69,-112.21"/>
+<polygon fill="#57606a" stroke="#57606a" points="297.79,-114.11 304.09,-114.93 299.68,-110.36 297.79,-114.11"/>
+</g>
+<!-- consumers&#45;&gt;msgs -->
+<g id="edge9" class="edge">
+<title>consumers&#45;&gt;msgs</title>
+<path fill="none" stroke="#57606a" d="M304.11,-75.06C360.35,-84.16 429.38,-96.26 494.43,-110.45"/>
+<polygon fill="#57606a" stroke="#57606a" points="494,-112.51 500.31,-111.74 494.9,-108.4 494,-112.51"/>
+</g>
+<!-- grasp -->
+<g id="node11" class="node">
+<title>grasp</title>
+<path fill="#eee6f7" stroke="#8c959f" d="M713,-394C713,-394 573,-394 573,-394 567,-394 561,-388 561,-382 561,-382 561,-370 561,-370 561,-364 567,-358 573,-358 573,-358 713,-358 713,-358 719,-358 725,-364 725,-370 725,-370 725,-382 725,-382 725,-388 719,-394 713,-394"/>
+<text text-anchor="middle" x="643" y="-379.2" font-family="Helvetica,sans-Serif" font-size="11.00">bam_grasp_viewer</text>
+<text text-anchor="middle" x="643" y="-367.2" font-family="Helvetica,sans-Serif" font-size="11.00">heat maps · grasp anchors</text>
+</g>
+<!-- grasp&#45;&gt;frames -->
+<g id="edge11" class="edge">
+<title>grasp&#45;&gt;frames</title>
+<path fill="none" stroke="#57606a" d="M631.95,-394.14C617.02,-416.12 588.52,-454.24 556,-478 537.26,-491.69 514.73,-502.89 493.54,-511.63"/>
+<polygon fill="#57606a" stroke="#57606a" points="492.67,-509.72 487.89,-513.91 494.24,-513.61 492.67,-509.72"/>
+</g>
+<!-- grasp&#45;&gt;gorient -->
+<g id="edge10" class="edge">
+<title>grasp&#45;&gt;gorient</title>
+<path fill="none" stroke="#57606a" d="M594.12,-394.02C562.24,-405.12 520.22,-419.75 485.34,-431.9"/>
+<polygon fill="#57606a" stroke="#57606a" points="484.33,-430.03 479.36,-433.98 485.72,-433.99 484.33,-430.03"/>
+</g>
+</g>
+</svg>
+</div>
+
+<h2>3. Criteria, then five proposals</h2>
+<div class='tw'><table><tr><th>#</th><th>Criterion</th><th class="num">Weight</th><th>Why</th></tr>
+<tr><td>C1</td><td>Reuse across packages</td><td class="num">25</td><td>"I ended up using them a lot" (bam grasping heat maps, graspnet)</td></tr>
+<tr><td>C2</td><td>Purity, enforced by a test that can fail</td><td class="num">20</td><td>"kept really pure so they can be reused"</td></tr>
+<tr><td>C3</td><td>Small, frozen API</td><td class="num">20</td><td>PEP-0001 freeze; Unix-small</td></tr>
+<tr><td>C4</td><td>Migration cost / risk</td><td class="num">15</td><td>peer lanes; the Arm contract is a barrier</td></tr>
+<tr><td>C5</td><td>Fits point sets (named PointSets × ONE OrientationSet, every IK re-checked)</td><td class="num">20</td><td>today's settled model</td></tr></table></div>
+<div class='cards'><div class='card'><h3>P1. A pure robot_reach.generators subpackage <span class='tag'>82/100</span></h3><div class='small muted'>~1 day · nothing breaks</div><p class='small'>frames.py / orientations.py / points.py inside robot_reach, numpy only, no import outside the folder; OrientationSet.sample, Box.grid, fit_grid, viewer.box_positions become one-line wrappers; ~150 duplicate lines deleted.</p><pre>from robot_reach.generators import frames, orientations, points
+down_cone = orientations.tilt_rings(approach=(0, 0, -1), tilt_step_deg=45, max_tilt_deg=90)
+rotations = frames.frames_from_axis(down_cone.directions, orientations.rolls(6))
+belt = points.posed(points.box_lattice((0.4, 0.8, 0.0), step=0.025), belt_pose)</pre></div><div class='card pick'><h3>P2. Its own tiny package: robot_generators <span class='tag'>86/100</span><span class='tag ok'>recommended (with P5)</span></h3><div class='small muted'>~1.5 days + one PyPI step (you)</div><p class='small'>The P1 code as its own repo (numpy-only dependency); robot_reach and bam_grasp_viewer both import it; its CI cannot import robot_reach, the strongest purity guard.</p><pre>from robot_generators import frames, orientations
+anchors = orientations.view_rotations(n_views=300, n_angles=12)   # graspnet&#x27;s 3,600 anchors
+u, v = frames.plane_basis(belt_normal)                            # never NaN</pre></div><div class='card'><h3>P3. A composable generator algebra <span class='tag'>58/100</span></h3><div class='small muted'>~2-3 days · every call site restyled</div><p class='small'>Recipe objects with mask / transform / union / product and a JSON spec for provenance; lazy until .generate(). A framework for what three plain functions already compose.</p><pre>belt = Lattice(size=(0.4, 0.8, 0), step=0.025).posed(belt_pose)
+targets = (belt | Point((0.3, -0.45, 0.3))) * (Rings(DOWN, 45) * Rolls(6))
+targets.spec(); targets.generate()</pre></div><div class='card'><h3>P4. Move the consumers out <span class='tag'>49/100</span></h3><div class='small muted'>3-5 days · CLI, sdk.toml, bam_rack_twin break</div><p class='small'>placement + mounting -&gt; robot_placement; ready/rest/goals/camera_view -&gt; robot_ready; pick_viewer -&gt; bam_ws. robot_reach 15.4k -&gt; ~7.4k lines. Unix-small, but gives bam grasping nothing to import.</p><pre>robot_reach/      contract · generators · engine · results · viewers
+robot_placement/  placement · mounting (+ viewers)
+robot_ready/      ready · rest · goals · camera_view (+ viewers)</pre></div><div class='card pick'><h3>P5. Typed boundary: PointSet / OrientationSet with named subsets <span class='tag'>75/100</span><span class='tag ok'>recommended (with P2)</span></h3><div class='small muted'>~½ day on top of point sets</div><p class='small'>Generators return arrays; robot_reach wraps them: OrientationSet.from_rotations(R, approach) reads tilt/roll back and names subsets; an empty subset makes levels() say &#x27;not tested&#x27; instead of over-claiming. Stray IK call sites go through reach_map.</p><pre>shared = OrientationSet.from_rotations(frames.frames_from_axis(-orientations.fibonacci_directions(64), orientations.rolls(6)))
+belt_map = reach.reach_map(arm, point_set.positions, shared)
+belt_map.levels()   # empty top_down subset -&gt; &#x27;not tested&#x27;, never promoted</pre></div></div>
+<h3>Scores (0-5)</h3>
+<div class='tw'><table><tr><th>Criterion</th><th class='num'>Weight</th><th class='num'>P1</th><th class='num'>P2</th><th class='num'>P3</th><th class='num'>P4</th><th class='num'>P5</th><th class='num'>P2+P5</th></tr><tr><td>C1 reuse across packages</td><td class='num'>25</td><td class='num'>3</td><td class='num'>5</td><td class='num'>4</td><td class='num'>2</td><td class='num'>3</td><td class='num'>5</td></tr><tr><td>C2 purity, enforced</td><td class='num'>20</td><td class='num'>5</td><td class='num'>5</td><td class='num'>3</td><td class='num'>2</td><td class='num'>3</td><td class='num'>5</td></tr><tr><td>C3 small frozen API</td><td class='num'>20</td><td class='num'>4</td><td class='num'>4</td><td class='num'>2</td><td class='num'>4</td><td class='num'>4</td><td class='num'>4</td></tr><tr><td>C4 migration cost / risk</td><td class='num'>15</td><td class='num'>5</td><td class='num'>3</td><td class='num'>2</td><td class='num'>1</td><td class='num'>4</td><td class='num'>3</td></tr><tr><td>C5 fits point sets</td><td class='num'>20</td><td class='num'>4</td><td class='num'>4</td><td class='num'>3</td><td class='num'>3</td><td class='num'>5</td><td class='num'>5</td></tr><tr><th>Weighted /100</th><th></th><th class='num'>82</th><th class='num'>86</th><th class='num'>58</th><th class='num'>49</th><th class='num'>75</th><th class='num'><span class=ok>90</span></th></tr></table></div>
+
+<h2>4. Recommendation</h2>
+<ol>
+<li><b>Step 1, one lane inside the PEP-0001 freeze (with point sets):</b> <code>src/robot_reach/generators/</code> = the spike's code verbatim;
+<code>tests/test_generators_purity.py</code> + golden tests (the spike's §2 rows); <code>OrientationSet.from_rotations</code> + <code>subsets</code>,
+<code>levels()</code> → "not tested" for an empty subset; delete the duplicates (rpy → robot_msgs <code>euler_to_matrix</code>, bit-identical).
+No public name disappears.</li>
+<li><b>Step 2, when bam grasping first imports a generator:</b> <code>git mv</code> into a <code>robot_generators</code> repo; a re-export stays
+one minor version. The purity rule "no relative import outside the folder" guarantees it compiles.</li>
+<li><b>Not now:</b> P3 (a framework for what plain functions compose) and P4 (a separate Unix-small lane after the freeze).</li>
+</ol>
+
+<h2>5. Proof: the spike</h2>
+<p><code>docs/proposals/api_layout/robot_generators/</code> (~420 lines, numpy only), checked by <code>spike.py</code> against today's code,
+graspnetAPI's formulas (transcribed oracle, cited) and the real engine; <code>test_spike.py</code> asserts the same (5 passed).</p>
+<pre>robot_generators spike: pure numpy point/orientation generators, checked against today&#x27;s robot_reach
+
+1. purity (docs/proposals/api_layout/purity.py)
+   robot_generators/          : pure, 0 violations
+   today&#x27;s orientations/sampling/blobs: 1 violation(s): sampling.py:26: imports .arm from outside the generators (it would not come along if lifted out)
+   mutant (json + print + write into an argument planted): 3 violation(s), the check goes red:
+      points.py:21: imports json
+      points.py:45: writes into argument &#x27;points&#x27; (points[0])
+      points.py:44: calls print()
+
+2. same answer as today&#x27;s robot_reach
+   OrientationSet.sample(approach=(0, 0, -1), 45° rings to 180°, 6 rolls) [132] .R              identical
+   OrientationSet.sample(approach=(0, 0, -1), 45° rings to 180°, 6 rolls) [132] .tilt           identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0), 30° rings to 120°, 8 rolls) [312] .R        identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0), 30° rings to 120°, 8 rolls) [312] .tilt     identical
+   OrientationSet.sample(approach=(1, 0, 0), 15° rings to 90°, 12 rolls) [1248] .R              identical
+   OrientationSet.sample(approach=(1, 0, 0), 15° rings to 90°, 12 rolls) [1248] .tilt           identical
+   Box((0.5, 0, 0.2), (0.4, 0.6, 0.2)).grid(0.05)                                               identical
+   Box((0, 0, 0), (0.33, 0.0, 0.1)).grid(0.04)                                                  identical
+   fit_grid(ur5e FK cloud, 106 mm) -&gt; hull, 4,224 pts                                           identical
+   fit_grid(shoulder3 FK cloud, 61 mm) -&gt; hull, 3,847 pts                                       identical
+   fit_grid(rr FK cloud, 61 mm) -&gt; hull, 283 pts                                                identical
+   sampling._sphere_directions(98)                                                              identical
+   placement._sphere_directions(64)                                                             equal to rounding (2e-14)
+   viewer.box_positions(Ask-here box)                                                           identical
+   viewer.rpy_matrix == robot_msgs euler_to_matrix                                              identical
+   placement.rpy_matrices == robot_msgs euler_to_matrix                                         identical
+   ready.tool_down(yaw 0°) == one ring, roll -yaw                                               identical
+   ready.tool_down(yaw 90°) == one ring, roll -yaw                                              identical
+   ready.tool_down(yaw 37°) == one ring, roll -yaw                                              identical
+
+3. graspnetAPI (oracle: its formulas transcribed)
+   generate_views(300)                                                                          identical
+   generate_views(300, center, R=0.2)                                                           identical
+   300 views x 12 angles: viewpoint_params_to_matrix(-view, angle)                              equal to rounding (3e-16)
+   2,003 random towards (incl. vertical) x angle                                                equal to rounding (3e-16)
+
+4. plane basis (bam grasping)
+   grasping rule, normal = camera +y                                                            u = [nan nan nan] (NaN: divides by |n x y| = 0)
+   frames.plane_basis, 10,006 normals (6 axes + random)                                         finite, orthonormal, u x v = n to 8.2e-16
+
+5. tilt and roll from rotations alone
+   OrientationSet.sample(approach=(0, 0, -1)): tilt from R alone                                identical
+   OrientationSet.sample(approach=(0, 0, -1)): roll from R alone (wrapped)                      identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0)): tilt from R alone                          identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0)): roll from R alone (wrapped)                identical
+
+6. generators -&gt; OrientationSet -&gt; rr.reach_map, closed-form UR5e, a belt yawed 30°
+   tilt rings 45° to 180° x 6 rolls (today&#x27;s default): 117 belt pts x 132 orientations          {&#x27;reachable&#x27;: &#x27;100%&#x27;, &#x27;top-down&#x27;: &#x27;100%&#x27;, &#x27;hemisphere&#x27;: &#x27;97%&#x27;, &#x27;dexterous&#x27;: &#x27;97%&#x27;} · {&#x27;OK&#x27;: 121812, &#x27;NO_SOLUTION&#x27;: 1740} · 1.8 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() &gt;= top-down at 117 pts
+   graspnet: 64 Fibonacci views x 6 rolls (no exact down): 117 belt pts x 384 orientations      {&#x27;reachable&#x27;: &#x27;100%&#x27;, &#x27;top-down&#x27;: &#x27;98%&#x27;, &#x27;hemisphere&#x27;: &#x27;98%&#x27;, &#x27;dexterous&#x27;: &#x27;97%&#x27;} · {&#x27;OK&#x27;: 354204, &#x27;NO_SOLUTION&#x27;: 5220} · 3.7 s
+                                                                                                top-down orientations tested: 0; top-down mask true at 0 pts; levels() &gt;= top-down at 115 pts  &lt;- OVER-CLAIM: nesting promotes hemisphere points to &#x27;top-down&#x27; with no top-down orientation tested
+   the same + the exact approach as ring 0: 117 belt pts x 390 orientations                     {&#x27;reachable&#x27;: &#x27;100%&#x27;, &#x27;top-down&#x27;: &#x27;100%&#x27;, &#x27;hemisphere&#x27;: &#x27;98%&#x27;, &#x27;dexterous&#x27;: &#x27;97%&#x27;} · {&#x27;OK&#x27;: 359748, &#x27;NO_SOLUTION&#x27;: 5292} · 3.6 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() &gt;= top-down at 117 pts
+
+verdict: every generator matches; the package is pure; the engine takes its output unchanged
+</pre>
+<ul class="tight">
+<li><b>Behaviour-preserving:</b> the shared orientation set (3 variants), <code>Box.grid</code>, <code>fit_grid</code> on 3 arms, the Fibonacci planes,
+the Ask-here box, <code>tool_down</code>, all identical. <code>placement</code>'s own Fibonacci copy already differs from <code>sampling</code>'s by 2e-14:
+the copies have drifted.</li>
+<li><b>graspnet is two arguments:</b> <code>approach_column=0, side="world_z_cross"</code> = <code>viewpoint_params_to_matrix</code> to 3e-16 (2,003 random
+directions incl. vertical); <code>fibonacci_directions(n, "graspnet")</code> = <code>generate_views</code> bit for bit.</li>
+<li><b>The purity ruler can fail:</b> red on today's <code>sampling.py</code> and on a planted mutant (json + print + a write into an argument).</li>
+<li><b>The boundary works and found a hole:</b> generator arrays → <code>OrientationSet</code> → <code>rr.reach_map</code> unchanged; a Fibonacci set
+without an exact "down" makes <code>levels()</code> call hemisphere points top-down.</li>
+</ul>
+
+<h2>6. Decision surface</h2>
+<h3>Done and proved</h3>
+<ul class="tight"><li>Layout map: import graph, purity audit, duplicates (<code>layout_scan.py</code>, stdlib only).</li>
+<li>Pure generators spike + mutation-tested purity check + 5 passing tests; no <code>src/</code> edit.</li></ul>
+<h3>Decided for you (each undone by editing the proposal)</h3>
+<ul class="tight"><li>Package name <code>robot_generators</code> (free on PyPI 2026-12-06).</li>
+<li>Generators return arrays, not types; robot_reach keeps <code>OrientationSet</code> / <code>PointSet</code>.</li>
+<li>An AST test, not import-linter (it also catches print, clock, globals and writes into arguments).</li></ul>
+<h3>Needs you</h3>
+<ul class="tight"><li>The pick (default P2 + P5, step 1 now). Step 2's PyPI pending publisher is yours when it comes.</li></ul>
+<h3>Deliberately not done</h3>
+<ul class="tight"><li>No <code>src/</code>, site, README, pyproject or uv.lock change. bam grasping not switched (bam_ws).
+v1's <code>generate_deviation_vectors</code> not bit-checked (needs transforms3d; its descendant <code>tilt_rings</code> is).</li></ul>
+</main></body></html>

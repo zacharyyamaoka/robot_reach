@@ -1,0 +1,56 @@
+robot_generators spike: pure numpy point/orientation generators, checked against today's robot_reach
+
+1. purity (docs/proposals/api_layout/purity.py)
+   robot_generators/          : pure, 0 violations
+   today's orientations/sampling/blobs: 1 violation(s): sampling.py:26: imports .arm from outside the generators (it would not come along if lifted out)
+   mutant (json + print + write into an argument planted): 3 violation(s), the check goes red:
+      points.py:21: imports json
+      points.py:45: writes into argument 'points' (points[0])
+      points.py:44: calls print()
+
+2. same answer as today's robot_reach
+   OrientationSet.sample(approach=(0, 0, -1), 45° rings to 180°, 6 rolls) [132] .R              identical
+   OrientationSet.sample(approach=(0, 0, -1), 45° rings to 180°, 6 rolls) [132] .tilt           identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0), 30° rings to 120°, 8 rolls) [312] .R        identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0), 30° rings to 120°, 8 rolls) [312] .tilt     identical
+   OrientationSet.sample(approach=(1, 0, 0), 15° rings to 90°, 12 rolls) [1248] .R              identical
+   OrientationSet.sample(approach=(1, 0, 0), 15° rings to 90°, 12 rolls) [1248] .tilt           identical
+   Box((0.5, 0, 0.2), (0.4, 0.6, 0.2)).grid(0.05)                                               identical
+   Box((0, 0, 0), (0.33, 0.0, 0.1)).grid(0.04)                                                  identical
+   fit_grid(ur5e FK cloud, 106 mm) -> hull, 4,224 pts                                           identical
+   fit_grid(shoulder3 FK cloud, 61 mm) -> hull, 3,847 pts                                       identical
+   fit_grid(rr FK cloud, 61 mm) -> hull, 283 pts                                                identical
+   sampling._sphere_directions(98)                                                              identical
+   placement._sphere_directions(64)                                                             equal to rounding (2e-14)
+   viewer.box_positions(Ask-here box)                                                           identical
+   viewer.rpy_matrix == robot_msgs euler_to_matrix                                              identical
+   placement.rpy_matrices == robot_msgs euler_to_matrix                                         identical
+   ready.tool_down(yaw 0°) == one ring, roll -yaw                                               identical
+   ready.tool_down(yaw 90°) == one ring, roll -yaw                                              identical
+   ready.tool_down(yaw 37°) == one ring, roll -yaw                                              identical
+
+3. graspnetAPI (oracle: its formulas transcribed)
+   generate_views(300)                                                                          identical
+   generate_views(300, center, R=0.2)                                                           identical
+   300 views x 12 angles: viewpoint_params_to_matrix(-view, angle)                              equal to rounding (3e-16)
+   2,003 random towards (incl. vertical) x angle                                                equal to rounding (3e-16)
+
+4. plane basis (bam grasping)
+   grasping rule, normal = camera +y                                                            u = [nan nan nan] (NaN: divides by |n x y| = 0)
+   frames.plane_basis, 10,006 normals (6 axes + random)                                         finite, orthonormal, u x v = n to 8.2e-16
+
+5. tilt and roll from rotations alone
+   OrientationSet.sample(approach=(0, 0, -1)): tilt from R alone                                identical
+   OrientationSet.sample(approach=(0, 0, -1)): roll from R alone (wrapped)                      identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0)): tilt from R alone                          identical
+   OrientationSet.sample(approach=(1.0, 1.0, -1.0)): roll from R alone (wrapped)                identical
+
+6. generators -> OrientationSet -> rr.reach_map, closed-form UR5e, a belt yawed 30°
+   tilt rings 45° to 180° x 6 rolls (today's default): 117 belt pts x 132 orientations          {'reachable': '100%', 'top-down': '100%', 'hemisphere': '97%', 'dexterous': '97%'} · {'OK': 121812, 'NO_SOLUTION': 1740} · 1.8 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() >= top-down at 117 pts
+   graspnet: 64 Fibonacci views x 6 rolls (no exact down): 117 belt pts x 384 orientations      {'reachable': '100%', 'top-down': '98%', 'hemisphere': '98%', 'dexterous': '97%'} · {'OK': 354204, 'NO_SOLUTION': 5220} · 3.7 s
+                                                                                                top-down orientations tested: 0; top-down mask true at 0 pts; levels() >= top-down at 115 pts  <- OVER-CLAIM: nesting promotes hemisphere points to 'top-down' with no top-down orientation tested
+   the same + the exact approach as ring 0: 117 belt pts x 390 orientations                     {'reachable': '100%', 'top-down': '100%', 'hemisphere': '98%', 'dexterous': '97%'} · {'OK': 359748, 'NO_SOLUTION': 5292} · 3.6 s
+                                                                                                top-down orientations tested: 6; top-down mask true at 117 pts; levels() >= top-down at 117 pts
+
+verdict: every generator matches; the package is pure; the engine takes its output unchanged
