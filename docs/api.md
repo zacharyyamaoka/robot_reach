@@ -344,15 +344,30 @@ overlay.kind = "four_dof"; overlay.update(colormap="magma", reverse=True); overl
 `overlay.py` imports nothing from viser and works on viser 1.0.16 and 1.1.1. CLI:
 `python -m robot_reach examples | urdf <path> | rest <spec> [--solve]`.
 
-In the viewer: a settings card (what the map was computed with; edit → **Compute workspace**), colour by
-workspace / IK solutions / fraction / consistency through a colormap (viridis default) or a traffic light,
-a legend list (click a bin to hide it), **IK configurations** toggles that filter everything, click a
-voxel to put the arm there, **Next ▶** walks every (orientation, IK solution) with its configuration's
-name; **Cut**, **Blob** (voxel surface that keeps holes), **FK cloud**, **Jog** sliders with live code and
-torque, **Ask here** → a box you move and tilt in 3-D (its −Z is the approach) → **Compute box** and
-**Drop POI**; joint ranges as one histogram per joint; show/hide the skeleton. **Point sets**: one checkbox per named
-set in the Workspace panel (`belt · 5,049 pts @ 25 mm · top-down 94 %`, `drop_bin · 1 pt · top-down 100 %`): each set is
-drawn at its own voxel size in the map's colours (a pose set read from a pre-2026-12-06 file: a tool frame with a green / red dot); untick to hide.
+The viewer's panels follow the pipeline (2026-12-06):
+
+- **Points** (what is asked): the generator (FK-fit auto / box / sphere / cylinder / hull, or *your box*), the voxel step
+  per axis, and the orientation set (down direction, tilt step, roll step, angles up to). The fields ARE a `ReachConfig`
+  (`viewer_state.PointsFields.to_config`, the Python shown under them); **Compute** runs `analyze(arm, config)`. The box
+  gizmo (moves and tilts in 3-D) adds a named set: **Add box set** (`points.lattice(..., pose=)`) or **Add point**
+  (`points.point`), through `result.with_points`. One checkbox per named set; every set's voxels are clickable.
+- **Workspace** (how it is shown): colour by workspace / IK solutions / fraction / consistency, a legend list (click a bin
+  to hide it), **Cut**, **Blob**, **FK cloud**; and colour by **failure reason**: the reach map hides, every failing point
+  is a voxel in `failures.FAILURE_COLORS` (no reason near-white) by its dominant reason (closest to working, or most
+  common), one legend row per reason to hide it; **Holes only** keeps the failing points the workspace encloses
+  (`holes.find_holes`: per layer, or 3-D voids; pure numpy).
+- **Selected point**: two steppers (`viewer_state.PointAnswers`, read from the stored `code` (P, O, S), no IK run).
+  **Step orientation** keeps the IK configuration and walks the orientations it works at (`3/16`); **Step IK solution**
+  keeps the orientation and walks every answer there (`2/8`), rejected ones too with their robot_msgs `IKFailure` name and
+  plain words, drawn as a red ghost when the solver returns joints for them (asked for that one target, only to draw it).
+- **Joint space** (open by default): the arm's (q_i, q_j) is ringed on the picture; a click on it (or two typed angles)
+  poses the arm there and marks its tool point in 3-D.
+- **Jog**: sliders; a **Tool dragger** (viser's transform control on the TCP: IK follows, the working solution nearest
+  the current joints, else the reason); a stepper over every IK solution at the tool pose.
+- **Sampling**: send the arm to checked poses, `result.workspace(set).<region>[.inside(box)][.only(...)]` then `.sample` or
+  `.nearest_ok_pose`; the steppers then walk from that pose.
+
+`docs/shoot_viewer.py` drives all of it in headless Chrome with real clicks and drags (screenshots: `docs/media/viewer/`).
 
 ### 5b. Compare finished analyses (`robot_reach.compare`, `robot_reach.compare_viewer`)
 
