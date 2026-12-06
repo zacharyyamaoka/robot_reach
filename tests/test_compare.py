@@ -88,16 +88,6 @@ def test_covered_mask_follows_the_base_pose():
     assert covered_mask(big, pts, (1.8, 0, 0, 0, 0, np.pi / 2)).tolist() == [False, False, True]
 
 
-def test_matches_the_placement_views_covered_mask():
-    placement = pytest.importorskip("robot_reach.placement")  # the copied function must agree with its source
-    rv = ball("b", 0.5, ok_orient=lambda a: a[:, 2] < 0.3)  # only approaches pointing down-ish work
-    grid = placement.ReachGrid("b", rv.positions, rv.step, rv.valid, rv.approach_axes, True)
-    pts = Box(center=(0.2, 0.1, 0.0), size=(0.8, 0.6, 0.5)).grid(0.04)
-    for pose in (np.zeros(6), (0.1, -0.2, 0.05, 0.0, 0.0, 0.7), (0.0, 0.0, 0.3, np.pi, 0.0, 0.0)):
-        for lv in LEVELS:
-            assert np.array_equal(covered_mask(rv, pts, pose, lv), placement.covered_mask(grid, pts, pose, lv)), (pose, lv)
-
-
 def test_levels_are_nested_and_judged_against_the_worlds_down():
     # reach only with the tool pointing down-ish (approach z < 0): an upside-down base flips what "down" is
     rv = ball("b", 0.4, ok_orient=lambda a: a[:, 2] < -0.5)

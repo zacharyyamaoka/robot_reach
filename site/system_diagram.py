@@ -8,9 +8,12 @@ to build on a failure, and tests/test_site_diagram.py runs the same check, so th
 
 WHY a spec and not a call graph traced from the source (Zach, 2026-12-06: "draw the system diagram that shows the types
 and the functions"): which calls are the API, and which are internals, is a design statement; the spec states it, the
-check keeps it true. WHY the edges are only the ones the code has (no "PoseSamples -> placement" arrow): placement reads
-the saved reach map (`ReachGrid.from_result`) and the ready pose starts from the robot itself (`ready.ready_poses`);
-drawing a link the code does not make would be inventing one.
+check keeps it true. WHY the edges are only the ones the code has: drawing a link the code does not make would be
+inventing one.
+
+WHY no placement / rest / ready lanes (Zach, 2026-12-06: "robot reach can stand by itself; the ready pose solvers are an
+add-on"; "agreed this is scope creep, remove it from this package"): they moved to robot_placement and robot_ready_pose,
+which import robot_reach; the diagram names them in one line (the preamble's add-ons comment) and draws only this package.
 """
 
 from __future__ import annotations
@@ -93,8 +96,9 @@ class Diagram:
 # calling it rr, which is similar to like rerun ... lets call it import robot_reach as reach").
 OUTER = Diagram(
     name="outer",
-    preamble=("import numpy as np\n\nimport robot_reach as reach\nfrom robot_reach import goals, placement, points, ready, rest, urdf\n"
-              ),
+    preamble=("import numpy as np\n\nimport robot_reach as reach\nfrom robot_reach import points, urdf\n\n"
+              "# add-ons, their own packages on top of this one: robot_placement (where to put the base), "
+              "robot_ready_pose (ready / rest poses)\n"),
     nodes=(
         Node("robot", "RobotDescription", None, "or a .urdf, or your own fk, ik: anything with to_urdf_string()", "outside",
              annot="RobotDescription", var="description"),
@@ -122,16 +126,6 @@ OUTER = Diagram(
              var="more"),
         Node("setws", "ReachableWorkspace", "robot_reach.workspace.ReachableWorkspace", "any named set as the sampling API",
              var="belt_ws"),
-        Node("grid", "ReachGrid", "robot_reach.placement.ReachGrid", "the saved reach map as a voxel lookup", var="grid"),
-        Node("search", "Search", "robot_reach.placement.Search", "every refined option, ranked by coverage", var="search"),
-        Node("placement", "Placement", "robot_reach.placement.Placement", "base pose · coverage of the box · describe()",
-             var="base"),
-        Node("named", "NamedPoses", "robot_msgs.manipulation.NamedPose", "robot_msgs, one per use case: ready, rest",
-             "msg", annot="dict[str, NamedPose]", var="named"),
-        Node("study", "RestStudy", "robot_reach.rest.RestStudy", "an arm over a Scene, with how to price a hold", var="study"),
-        Node("solution", "Solution", "robot_reach.goals.Solution", "gates passed · Pareto set · the pick", var="solution"),
-        Node("record", "record", None, "a NamedPose-ready dict: joints, digest, why", "data", annot="dict", var="rec"),
-        Node("named2", "NamedPose", "robot_msgs.manipulation.NamedPose", "robot_msgs, digest-stamped", "msg", var="pose"),
     ),
     lanes=(
         Lane("Kinematics in", None, (
@@ -186,44 +180,6 @@ OUTER = Diagram(
                   "robot_reach.points.lattice", "generators: lattice, point, bubble, from_interests, from_named_poses"),
             Given("orientations", "OrientationSet", "reach.OrientationSet.sample(down=(0.0, 0.0, -1.0))",
                   "robot_reach.orientations.OrientationSet.sample", "one set for every position; a new set = a new analysis"),
-        )),
-        Lane("Place the base", "result", (
-            Edge("result", "grid", "ReachGrid.from_result(result)", "robot_reach.placement.ReachGrid.from_result",
-                 "placement.ReachGrid.from_result(result)", "nothing re-solved"),
-            Edge("grid", "search", "optimise(grid, box, params=, kind=)", "robot_reach.placement.optimise",
-                 'placement.optimise(grid, box, params=free, kind="top_down")', "searches the free base numbers",
-                 also=("robot_reach.placement.Param.free",)),
-            Edge("search", "placement", ".best", "robot_reach.placement.Search", "search.best", "then base.describe()",
-                 also=("robot_reach.placement.Placement.describe",)),
-        ), given=(
-            Given("box", "WorkBox", "placement.WorkBox(size=(0.60, 0.40, 0.20), center=(0.0, 0.0, 0.10))",
-                  "robot_reach.placement.WorkBox", "the belt, bin or table to cover"),
-            Given("free", "dict[str, Param]", '{"x": placement.Param.free(-1.2, 1.2), "z": placement.Param.free(-0.8, 1.2)}',
-                  "robot_reach.placement.Param.free", "the rest fixed at 0"),
-        )),
-        Lane("Rest by gates", "arm", (
-            Edge("arm", "study", "RestStudy(arm, scene)", "robot_reach.rest.RestStudy", "rest.RestStudy(arm, scene)",
-                 "footprint, clearance, holding power", also=("robot_reach.rest.Scene",)),
-            Edge("study", "solution", "goals.solve(study, goal)", "robot_reach.goals.solve", "goals.solve(study, goal)",
-                 "gates first, then the Pareto set, then the pick", also=("robot_reach.goals.PoseGoal",)),
-            Edge("solution", "record", "goals.record(study, solution)", "robot_reach.goals.record",
-                 "goals.record(study, solution)"),
-            Edge("record", "named2", "goals.to_named_pose(rec)", "robot_reach.goals.to_named_pose", "goals.to_named_pose(rec)"),
-        ), given=(
-            Given("scene", "rest.Scene", "rest.Scene(origin=(0.55, 0.0, -0.10))", "robot_reach.rest.Scene", "where the arm rests"),
-            Given("goal", "goals.PoseGoal", 'goals.PoseGoal("rest", torque="held")', "robot_reach.goals.PoseGoal",
-                  "clearances, held / limp, weights"),
-        )),
-        Lane("Ready poses", "robot", (
-            Edge("robot", "named", "ready.ready_poses(description, zone, camera=)", "robot_reach.ready.ready_poses",
-                 "ready.ready_poses(description, zone, camera=camera)",
-                 "candidates measured once (PoseTable), scored per use case by weights",
-                 also=("robot_reach.ready.PoseTable", "robot_reach.ready.PRESETS")),
-        ), given=(
-            Given("zone", "ready.Workspace", "ready.Workspace(centre=(0.55, 0.0, -0.10), length=0.70, width=0.40)",
-                  "robot_reach.ready.Workspace", "where the items pass"),
-            Given("camera", "goals.Camera", "goals.Camera((0.55, 0.0, 0.75), look=(0.0, 0.0, -1.0))", "robot_reach.goals.Camera",
-                  "the overhead camera, for occlusion"),
         )),
     ),
 )

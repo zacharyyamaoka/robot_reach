@@ -15,7 +15,14 @@ jobs:
           uv venv --python ${{ matrix.python }} .venv
           # robot-msgs >= 0.23.0 (IKFailure TORQUE_LIMITS / COLLISION / FK_MISMATCH) is on robot_msgs main, not yet on PyPI:
           # install it from git main so the pin resolves. Drop the URL once 0.23.0 is published.
-          uv pip install --no-sources "robot-msgs @ git+https://github.com/zacharyyamaoka/robot_msgs@main" -e ".[test]"
+          # robot-geometry-utils (the generators + PositionSet / OrientationSet, split out 2026-12-06) is its own package in
+          # this repo (packages/robot_geometry_utils), not on PyPI yet: installed from this checkout, so a PR tests its own copy.
+          uv pip install --no-sources "robot-msgs @ git+https://github.com/zacharyyamaoka/robot_msgs@main" \
+            -e packages/robot_geometry_utils -e ".[test]"
       - run: .venv/bin/python -m pytest -q
+        env:
+          MPLBACKEND: Agg
+      - name: "robot_geometry_utils: its own suite (purity ruler + golden numbers)"
+        run: .venv/bin/python -m pytest -q packages/robot_geometry_utils/tests
         env:
           MPLBACKEND: Agg

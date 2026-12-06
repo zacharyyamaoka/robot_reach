@@ -14,7 +14,8 @@
 WHY one convention (Zach, 2026-12-06: saved results readable forever): the package had eight schema strings in three
 spellings (`robot_reach.result.v3`, `robot_reach/plane_map/1`, `robot_reach.ready/3`). A reader that knows the kind and
 the version can upgrade explicitly; a reader that string-compares one exact value can only refuse. The core uses this
-module; mounting / ready / goals keep their own strings until they leave the package.
+module; mounting / ready / goals kept their own strings and left the package on 2026-12-06 (robot_placement,
+robot_ready_pose).
 
 WHY a newer version is refused, never guessed: an old reader cannot know what a later layout means.
 """

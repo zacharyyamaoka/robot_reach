@@ -1,0 +1,3 @@
+# Where this package lives in a bam_ws workspace: bam_ws/src/<category>/<name> (read by ~/bam_ws/tools/workspace/ws.py).
+# WHY here and not in a central list: each package describes itself; the workspace only aggregates (Zach, 2026-11-24).
+category = "core"

@@ -8,7 +8,9 @@ backend; anything downstream reads the same arrays.
 
 This page describes the API **as it is on `main`** (2026-12-06: named point sets, `robot_reach.generators`, the
 "not tested" level and `checked_inverse` landed; then the core contract: `ReachConfig`, `PositionSet` x ONE
-`OrientationSet` with its down direction, failure codes from robot_msgs, one schema convention). The worked example runs every call
+`OrientationSet` with its down direction, failure codes from robot_msgs, one schema convention; then the split: the
+generators and both input types moved to robot_geometry_utils, placement / mounting to robot_placement, ready / rest /
+goals / the pick viewer to robot_ready_pose). The worked example runs every call
 below: [`notebooks/reach_worked_example.py`](../notebooks/reach_worked_example.py) (executed copy:
 `reach_worked_example.ipynb`). What a typed downstream API could look like next is in
 `docs/proposals/` and section G of `reports/reach-proposals-2026-11-23.html`; those are proposals, not code.
@@ -130,8 +132,8 @@ The old keyword arguments (`step=`, `steps_across=`, `grid_shape=`, `box=`, `n_f
 4. **Joint ranges** — per joint, a 10° histogram of the working solutions' angles, against its limits.
 
 Lower-level pieces are public too: `reach.fk_cloud`, `reach.reach_map(arm, positions, orientations)`,
-`reach.checked_inverse(arm, T)` (one IK call with every re-check: what `reach_map` runs per chunk, and what ready /
-goals call), `reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`,
+`reach.checked_inverse(arm, T)` (one IK call with every re-check: what `reach_map` runs per chunk, and what
+robot_ready_pose call), `reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`,
 `reach.OrientationSet.from_rotations(R, down=)`.
 
 ### 2b. Named position sets (`robot_reach.points`)
@@ -172,15 +174,18 @@ more = result.with_points(points.lattice("belt_fine", belt, step=0.010))   # a N
 
 Names are file paths under `sets/`: letters, digits, `_ - + . space`, `/` groups (`pick/01`).
 
-### 2c. Generators (`robot_reach.generators`)
+### 2c. Generators and the two input types (`robot_geometry_utils`, re-exported)
 
-Pure numpy: arrays in, arrays out; no import outside numpy / math / dataclasses / typing and the folder itself, no
-I/O, clock, global state or writes into arguments (`tests/test_generators.py` checks it with an ast walk that is
-mutation-tested). Every robot_reach caller routes through it; the numbers are bit-identical to before the move
-(golden values frozen from `main` @ ec659fe).
+Since 2026-12-06 their own package, **robot_geometry_utils** (Zach: "Pure numpy things with typed boundaries… the right
+package name is like robot_geometry_utils"): the generators (`frames`, `orientations`, `points`) and the types
+`PositionSet` and `OrientationSet`. robot_reach depends on it and re-exports it: `robot_reach.generators` is the same
+modules, `reach.PositionSet` / `reach.OrientationSet` the same classes. Pure numpy: arrays in, arrays out; no import
+outside numpy and the stdlib's math / re / collections / dataclasses / typing, no I/O, clock, global state or writes
+into arguments (its `tests/test_purity.py`: an ast walk that is mutation-tested). The numbers are bit-identical to
+before both moves (golden values frozen from `main` @ ec659fe, checked in both repos).
 
 ```python
-from robot_reach.generators import frames, orientations, points
+from robot_geometry_utils import frames, orientations, points      # == robot_reach.generators
 
 belt = points.posed(points.box_lattice((0.4, 0.8, 0.0), step=0.025), belt_pose)                  # (P, 3)
 rings = orientations.tilt_rings(approach=(0, 0, -1), tilt_step_deg=45, max_tilt_deg=90)          # directions, tilt
@@ -219,7 +224,7 @@ Named sets are `sets/<name>.reach.npz` (an ordinary reach map file each) and a `
 A newer version than the code knows is refused, never guessed. tests/fixtures/saved/ holds files written by the
 previous code (main @ 181c795: result.v3 with a pose set, reach_map.v2, region.v1, pose_sampler.v1) and
 tests/test_saved_formats.py loads each and checks the numbers main read back from them. Pickle-free: readable without
-the code. (mounting / ready / goals keep their own strings until they leave the package.)
+the code. (mounting / ready / goals keep their own strings; they left for robot_placement / robot_ready_pose on 2026-12-06.)
 
 ## 4. Out: what a downstream consumer reads
 
@@ -383,17 +388,24 @@ cmp.display()                                                       # CompareVie
 plots.outline_atlas(cmp) -> Figure                                  # levels as columns; top / side / volume rows
 ```
 
-Pure numpy (`compare.py`); its judgement is the placement view's `covered_mask` (copied, so compare does not depend on
-`placement.py`): world point → base frame → nearest voxel; oriented levels against the world's down. From a result it
+Pure numpy (`compare.py`); its judgement is robot_placement's `covered_mask` (copied, so robot_reach does not depend on
+its add-on; robot_placement's tests/test_agreements.py keeps the two equal): world point → base frame → nearest voxel; oriented levels against the world's down. From a result it
 reads only `reach.positions`, `reach.valid_mask`, `reach.orientations.R`, `reach.task` and `config["step"]`.
 CLI: `python -m robot_reach compare <result_dir> <result_dir> ... [--pose name=x,y,z[,r,p,y]] [--box w,l,h --centre
 x,y,z] [--level L] [--no-view]` (m, deg).
 
-## 6. Rest and ready poses (`robot_reach.rest`, `robot_reach.goals`)
+## 6. Add-ons: placement and ready / rest poses (their own packages)
 
-`RestStudy(arm, Scene, motors, gates, criteria).measure(q)` → footprint, clearance over a belt and
-holding power; `goals.solve(study, PoseGoal(...))` → gates, Pareto set, pick, and a NamedPose-ready
-`record`. See the README's "Find a good ready/rest pose" section.
+Moved out on 2026-12-06 (Zach: "robot reach can stand by itself; the ready pose solvers are an add-on"); each imports
+robot_reach, never the reverse. `import robot_reach.placement` (or `.mounting`, `.ready`, `.rest`, `.goals`,
+`.pick_viewer`, `.camera_view`, their viewers) raises an ImportError naming the new home, and `python -m robot_reach
+placement | mounting | ready | rest` says which command replaced it.
+
+- **robot_placement**: `placement.optimise(ReachGrid.from_result(result), WorkBox(...), params=..., kind=...)` → the
+  base pose covering the most of a box; `mounting` → a planar arm's mounting height over a belt.
+  `python -m robot_placement`.
+- **robot_ready_pose**: `ready.ready_poses(description, zone, camera=)` → {use case: NamedPose};
+  `goals.solve(study, PoseGoal(...))` → gates, Pareto set, pick, `goals.to_named_pose(record)`. `python -m robot_ready_pose`.
 
 ## robot_msgs: types used and produced
 
@@ -402,9 +414,10 @@ poses and joint vectors in radians, SI. It is the shared vocabulary only at thes
 
 | robot_msgs name | Direction | Where | What for |
 |---|---|---|---|
-| `manipulation.NamedPose` | **produced** | `goals.to_named_pose(record)` | a solved rest/ready pose as a saved, digest-stamped joint pose |
-| `manipulation.named_poses_from_json` (→ `NamedPose`) | **consumed** | `rest.named_poses(file, arm)`, `rest --poses` | read a description's named-poses file and check each pose against the arm |
-| `geometry.rotations.quat_from_matrix`, `xyzw_to_wxyz` | used | `viewer.py`, `rest_viewer.py` | rotation matrix → viser's wxyz quaternion for posing meshes |
+| `manipulation.NamedPose` | consumed (duck-typed) | `points.from_named_poses` | a named pose's tool position as a position set |
+| `geometry.rotations.quat_from_matrix`, `xyzw_to_wxyz` | used | `viewer.py` | rotation matrix → viser's wxyz quaternion for posing meshes |
+
+(NamedPose is *produced* by the add-on robot_ready_pose: `goals.to_named_pose(record)`, `ready.ready_poses`.)
 
 Not robot_msgs, but the kinematics input: **`RobotDescription`** (bam_robot_descriptions, in bam_ws) is
 duck-typed through `to_urdf_string()`; robot_reach never imports it.

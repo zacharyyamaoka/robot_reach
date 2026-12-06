@@ -23,9 +23,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from robot_geometry_utils import orientations as _orientations
+from robot_geometry_utils import points as _points
+
 from .arm import Arm
-from .generators import orientations as _orientations
-from .generators import points as _points
 
 
 def sample_joints(arm: Arm, n: int, seed: int = 0) -> np.ndarray:

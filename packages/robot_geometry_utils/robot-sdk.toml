@@ -1,0 +1,18 @@
+# robot-sdk declaration: the shared types this package's public API takes (consumes) and gives (produces),
+# each with the symbols that are the contract. Checked against the code by robot_sdk's
+# `python -m tools.sdk_graph check` (docs/graph-schema.md in github.com/zacharyyamaoka/robot_sdk).
+schema = "robot-sdk-declaration/1"
+role = "library"
+# WHY vocabulary (2026-12-06): robot_reach (a leaf) imports it, and a leaf may only import a lower layer; like robot_msgs
+# it defines shared types (PositionSet, OrientationSet) and imports no other robot_* package.
+layer = "vocabulary"
+one_line = "Pure numpy point / orientation generators and the PositionSet x OrientationSet types"
+summary = "Pure numpy generators: lattices in boxes, posed boxes, spheres and shells, shapes fitted around a cloud, frames from one axis, tilt rings x rolls, Fibonacci and graspnet views, tilt and roll read back from any rotations. Plus the two typed sets they fill: `PositionSet` (named positions) and `OrientationSet` (one shared set of tool orientations whose `down` direction defines the top-down and hemisphere masks). numpy is the only dependency; an ast purity test keeps it that way."
+use_when = "Sampling points inside a box or sphere, a set of tool orientations (top-down rings, graspnet anchors), frames from an approach axis, or building the PositionSet / OrientationSet a reach analysis takes."
+
+# Where to read more. github and pypi are required; the rest are what this package has.
+[links]
+github = "https://github.com/zacharyyamaoka/robot_reach"  # its pyproject Repository: the package lives in packages/robot_geometry_utils
+pypi = "https://pypi.org/project/robot-geometry-utils/"
+
+# robot_geometry_utils defines its own two types; it consumes and produces no other package's.
