@@ -49,6 +49,7 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import BashLexer, PythonLexer
 
 from robot_reach.codes import LEVEL_COLORS, LEVEL_NAMES
+import system_diagram as sd  # site/system_diagram.py: the types + functions diagram, checked against the package
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -67,7 +68,7 @@ REPORT_MEDIA = ROOT / "reports" / "media"  # gitignored; only --features reads i
 # placement-collision) must never reach the public page.
 FEATURES = (
     ("placement-hero", "placement", ("01-optimised", "02-wide-gaps", "04-slice-x", "06-optimised-top-down")),
-    ("ready-hero", "ready", ("01-ready", "02-tall-items", "04-rest", "05-colour-camera")),
+    ("ready-hero", "ready", ("01-ready", "02-tall-items", "04-0-rest", "05-colour-camera")),
 )
 ARMS = ("pendulum", "rr", "five_bar", "shoulder3", "ur5e")
 TITLES = {"pendulum": "Pendulum", "rr": "RR arm", "five_bar": "Five-bar (closed chain)", "shoulder3": "3-joint shoulder", "ur5e": "UR5e"}
@@ -250,6 +251,9 @@ MARK = """<svg class="mark" viewBox="0 0 64 48" role="img" aria-label="robot_rea
 
 # ---------------------------------------------------------------------------------------------- page
 def build(media: bool = False, run: bool = False, features: bool = False) -> Path:
+    problems = sd.check()
+    if problems:  # WHY refuse: the diagram must name only what the package has (site/system_diagram.py docstring)
+        raise SystemExit("site/system_diagram.py no longer matches the code:\n  " + "\n  ".join(problems))
     if media:
         build_media()
     if features:
@@ -276,6 +280,11 @@ def build(media: bool = False, run: bool = False, features: bool = False) -> Pat
         # WHY a pattern: figure names follow the viewer's joint labels ("shoulder_j1_x_elbow_j2_slice"), which change
         names = [n for n in figs.get(arm, []) if re.search(pattern, n)]
         return figure(names[0], caption) if names else ""
+
+    def recorded(prefix):
+        # WHY the file's date: --features copies the recording with its mtime, so the caption says when it was recorded
+        f = MEDIA / f"{prefix}-hero.mp4"
+        return dt.date.fromtimestamp(f.stat().st_mtime).isoformat() if f.exists() else "?"
 
     def feature_video(prefix, caption):
         if not (MEDIA / f"{prefix}-hero.mp4").exists():
@@ -313,12 +322,12 @@ def build(media: bool = False, run: bool = False, features: bool = False) -> Pat
             still("placement-06-optimised-top-down", "Re-optimised for <b>top down</b> (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up."),
         ]),
         "@@READY_VIDEO@@": feature_video("ready", "The ready-pose viewer on a UR5e + Robotiq 2F-85 beside a belt under an overhead camera, recorded "
-                                         "2026-12-01 from the running viewer: weights and item height as sliders, ranks stepped through, the "
-                                         "<b>rest</b> preset, colour by the camera's view."),
+                                         f"{recorded('ready')} from the running viewer: item height as a slider, ranks stepped through, the "
+                                         "<b>rest</b> and <b>ready</b> use cases, the camera's real pixels and its occlusion mask, colour by the camera's view."),
         "@@SHOTS_READY@@": "".join([
             still("ready-01-ready", "Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time."),
             still("ready-02-tall-items", "Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up)."),
-            still("ready-04-rest", "The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way."),
+            still("ready-04-0-rest", "The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way."),
             still("ready-05-colour-camera", "Colour by <b>out of the camera's view</b>: how much of the belt each pose hides from the overhead camera."),
         ]),
         "@@ARMS_TABLE@@": arms_table(sums),
@@ -341,10 +350,15 @@ def build(media: bool = False, run: bool = False, features: bool = False) -> Pat
             armfig("ur5e", r"shoulder_lift.*elbow.*_sweep", "UR5e: shoulder lift × elbow, swept over the other joints."),
         ]),
         "@@API@@": api_html(),
+        "@@SD_KEY@@": sd.key_html(),
+        "@@SD_OUTER@@": sd.figure_html(sd.OUTER),
+        "@@SD_OUTER_CODE@@": code(sd.pseudo_code(sd.OUTER)),
+        "@@SD_INNER@@": sd.figure_html(sd.INNER),
+        "@@SD_INNER_CODE@@": code(sd.pseudo_code(sd.INNER)),
         "@@NOTEBOOK@@": notebook,
         "@@NB_CELLS@@": str(n_cells),
     }
-    page = TEMPLATE.replace("@@PT_CSS@@", PT_CSS)
+    page = TEMPLATE.replace("@@PT_CSS@@", PT_CSS + sd.CSS)
     for k, v in repl.items():
         page = page.replace(k, v)
     leftover = re.findall(r"@@[A-Z_]+@@", page)
@@ -510,7 +524,7 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <style>@@PT_CSS@@</style></head><body>
 <header class="nav"><div class="nav-in">
 <a class="brand" href="#top">@@MARK@@<span>robot_reach</span></a>
-<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#how-it-fits">How it fits</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
 <button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
 </div></header>
 <main class="pt-landing" id="top">
@@ -548,7 +562,7 @@ clicked and its IK solutions stepped through, the workspace levels, a cut, then 
 joint-space maps, the viewer) is computed from those two functions.</p></div>
 <ol class="stages">
 <li><a href="#quick"><span class="n">1</span><strong>Load a robot</strong><p>A <code>RobotDescription</code>, a URDF, or your own <code>fk(q)</code> and <code>ik(T)</code> as batched numpy. Numeric multi-seed IK when there is no closed form.</p></a></li>
-<li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>rr.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
+<li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>reach.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
 <li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p><code>result.workspace()</code> has named, nested regions; narrow one to a zone and an IK configuration and draw poses, each with the joint angles that reach it.</p></a></li>
 <li><a href="#placement"><span class="n">4</span><strong>Place it</strong><p><code>placement.optimise</code>: the base pose (any of x, y, z, roll, pitch, yaw free) that covers the most of a box, under the workspace kind you need.</p></a></li>
 </ol>
@@ -560,9 +574,29 @@ joint-space maps, the viewer) is computed from those two functions.</p></div>
 </div>
 </section>
 
+<section id="how-it-fits">
+<div class="section-head"><h2>How it fits together</h2>
+<p>The types are the boxes; the functions that turn one into the next are the arrows. First a robot becomes
+an <code>Arm</code> and <code>analyze</code> turns it into a <code>ReachResult</code>. Each branch after that is
+one use of it: store and view, sample targets, place the base; and from the robot itself, ready and rest poses as
+robot_msgs <code>NamedPose</code>s. Every name here is looked up in the package when this page is built, and the build
+stops if one is missing, so the picture is the code.</p></div>
+@@SD_KEY@@
+@@SD_OUTER@@
+<h3 class="sd-h">The same, as Python, top to bottom</h3>
+@@SD_OUTER_CODE@@
+<div class="sd-cols">
+<div>@@SD_INNER@@</div>
+<div><h3>One level in: what <code>analyze()</code> does</h3>
+<p>The four steps in <code>analyze.py</code>, in order, with its own variable names. Every IK answer is re-checked
+before it counts; the result is plain arrays that <code>.save()</code> writes.</p>
+@@SD_INNER_CODE@@</div>
+</div>
+</section>
+
 <section id="any-dof">
 <div class="section-head"><h2>Any DOF, one call</h2>
-<p>The same <code>rr.analyze(arm)</code> on five arms, from a single pendulum to a six-joint UR5e. <strong>Verified</strong>
+<p>The same <code>reach.analyze(arm)</code> on five arms, from a single pendulum to a six-joint UR5e. <strong>Verified</strong>
 counts joint solutions that passed every check; the bar splits each grid by level. @@STATS@@.</p></div>
 @@ARMS_TABLE@@
 <div class="footnote"><p class="legend">@@LEGEND@@</p>

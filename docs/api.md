@@ -1,7 +1,7 @@
 # robot_reach API — what exists today
 
 Kinematics in, workspace out. An arm is its **forward kinematics (FK)** and **inverse kinematics (IK)**,
-passed in as pure batched numpy functions, or built from a URDF / `RobotDescription`. `rr.analyze()`
+passed in as pure batched numpy functions, or built from a URDF / `RobotDescription`. `reach.analyze()`
 computes once where the arm can go and which postures work, with one status code for every "why not".
 The result is plain arrays on disk; the viser viewer shows it and recomputes on demand in its Python
 backend; anything downstream reads the same arrays.
@@ -24,9 +24,9 @@ below: [`notebooks/reach_worked_example.py`](../notebooks/reach_worked_example.p
 ## 1. In: an `Arm`
 
 ```python
-import robot_reach as rr
+import robot_reach as reach
 
-arm = rr.Arm(
+arm = reach.Arm(
     name="my_arm",
     joint_names=("q1", "q2", "q3"),
     lower=(-3.0, -1.0, -2.5),          # rad (m for prismatic)
@@ -52,7 +52,7 @@ arm = rr.Arm(
 | `velocity_limits`, `acceleration_limits`, `friction` | per joint | readiness (time to a pose) and the limp rest |
 | `meta["home"]`, `meta["factory"]` | | home posture; the recipe `load()` uses to rebuild the arm |
 
-Convenience: `rr.Arm.from_scalar(name, joints, lower, upper, fk, ik)` wraps one-pose-at-a-time
+Convenience: `reach.Arm.from_scalar(name, joints, lower, upper, fk, ik)` wraps one-pose-at-a-time
 functions (`fk(q) -> 4x4`, `ik(T) -> [q, ...]`).
 
 Methods every consumer can call on an `Arm`: `forward(q) -> (T, ok)`, `inverse(T) -> (q, code)`
@@ -94,27 +94,27 @@ you have a closed form; it is several times faster.
 ## 2. Compute: `analyze()`
 
 ```python
-result = rr.analyze(arm)                      # step=, steps_across=, grid_shape=, box=, orientations=, n_fk=, joint_axes=, singular_tol=, seed=, floor_z=
+result = reach.analyze(arm)                   # step=, steps_across=, grid_shape=, box=, orientations=, n_fk=, joint_axes=, singular_tol=, seed=, floor_z=
 ```
 
 1. **FK cloud** — sample joints, run FK, classify each sample. Works for any DOF (a pendulum's workspace
    is a circle no grid would hit) and bounds the grid, so nobody guesses an extent.
 2. **Reach map** — the box's lattice kept inside the tightest of box / sphere / cylinder / convex hull
-   (`grid_shape="auto"`, padded one step; `rr.sampling.fit_grid`) × one shared `OrientationSet` (22 approach
+   (`grid_shape="auto"`, padded one step; `reach.sampling.fit_grid`) × one shared `OrientationSet` (22 approach
    directions × 6 rolls = 132), IK at every target, every IK solution kept with its final code and its IK
    configuration. `config["settings"]` records the step, grid shape, lattice and orientation steps.
 3. **Joint maps** — the 2R picture for joint pairs: `slice` (others at home) and `sweep` (others
    sampled; value = fraction that works). 1-DOF: a line with its gravity torque.
 4. **Joint ranges** — per joint, a 10° histogram of the working solutions' angles, against its limits.
 
-Lower-level pieces are public too: `rr.fk_cloud`, `rr.reach_map(arm, positions, orientations)`,
-`rr.joint_map`, `rr.joint_ranges`, `rr.Box`, `rr.OrientationSet.sample(approach=...)`.
+Lower-level pieces are public too: `reach.fk_cloud`, `reach.reach_map(arm, positions, orientations)`,
+`reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`.
 
 ## 3. Store and reload: the result log
 
 ```python
 folder = result.save("out/ur5e")              # result.json + reach.reach.npz + cloud.npz + joint_maps.npz
-result = rr.load("out/ur5e")                  # the arm is rebuilt from meta["factory"] when it has one
+result = reach.load("out/ur5e")               # the arm is rebuilt from meta["factory"] when it has one
 result.summary()                              # plain dict: counts, codes, levels, timings
 ```
 
@@ -146,27 +146,27 @@ layout changes; the examples CLI recomputes a result saved under an older one): 
 | `target(p, o)` | (4, 4) | the pose a solution reaches |
 | `code_counts()` | dict | branches per code |
 
-Workspaces, by name (`rr.LEVEL_NAMES`): **reachable** (at least one orientation works) · **top-down**
+Workspaces, by name (`reach.LEVEL_NAMES`): **reachable** (at least one orientation works) · **top-down**
 (straight down along the approach axis at every yaw) · **hemisphere** (every approach in the hemisphere,
 every roll) · **dexterous** (every sampled orientation). Nested: each includes the next. All four are
 masks over one map.
 
-**`Code`** (`rr.Code`, `rr.CODE_LABELS`, `rr.CODE_COLORS`) — one vocabulary for every view:
+**`Code`** (`reach.Code`, `reach.CODE_LABELS`, `reach.CODE_COLORS`) — one vocabulary for every view:
 `OK`, `NO_SOLUTION`, `JOINT_LIMIT`, `SINGULAR`, `COLLISION`, `SELF_COLLISION`, `ENVIRONMENT_COLLISION`
-(the three collision codes are returned by your IK/FK; `rr.codes.is_collision`), `TORQUE_LIMIT`,
+(the three collision codes are returned by your IK/FK; `reach.codes.is_collision`), `TORQUE_LIMIT`,
 `FK_MISMATCH`, `FK_FAIL` (linkage cannot close), `EXCLUDED` (a filtered-out IK configuration, in memory
 only), `PAD` (unused slot).
 
 Typical downstream queries today are a few lines of numpy over these arrays (worked example §4-5):
 
 ```python
-m = rr.load("out/ur5e").reach
+m = reach.load("out/ur5e").reach
 hemi = np.flatnonzero(m.workspace("hemisphere"))             # sample a workspace
 p = np.random.default_rng(0).choice(hemi)
 for o, slot, q in m.solutions(p): ...                        # every IK solution there
-belt = rr.Box(center=(0.6, 0, 0.15), size=(0.5, 0.8, 0.2))
+belt = reach.Box(center=(0.6, 0, 0.15), size=(0.5, 0.8, 0.2))
 over_belt = belt.contains(m.positions) & m.workspace("four_dof")  # top-down pickable over the belt
-fine = rr.reach_map(arm, belt.grid(0.05), rr.OrientationSet.sample())   # finer map of one volume
+fine = reach.reach_map(arm, belt.grid(0.05), reach.OrientationSet.sample())   # finer map of one volume
 ```
 
 ### 4b. The workspace API: regions you sample from (`robot_reach.workspace`)
@@ -188,7 +188,7 @@ ws.regions.register("belt_pick", ws.top_down.inside(belt))         # then ws.bel
 | `ws.region(name)`, `ws.full/.reachable/.top_down/.hemisphere/.dexterous`, `ws.<registered>` | `WorkspaceRegion` | built-ins nest in that order |
 | `ws.only(allowed=None, **choices)` | `ReachableWorkspace` | same as filtering every region |
 | `ws.from_spec(spec)` | `WorkspaceRegion` | rebuilds a `spec()` (box / cylinder zones) |
-| `region.inside(zone)` | region | zone = anything with `contains(points)`: `rr.Box`, `rr.Cylinder` |
+| `region.inside(zone)` | region | zone = anything with `contains(points)`: `reach.Box`, `reach.Cylinder` |
 | `region.only(allowed=None, **choices)` | region | `elbow="up"`, `wrist=("J5+","J5−")`; membership re-judged; unknown question → ValueError |
 | `region.within(deg)` | region | only orientations within `deg` of straight down |
 | `region.regions`, `region.region(name)`, `region.<sub>` | regions | registered sub-regions, carrying this region's filters |

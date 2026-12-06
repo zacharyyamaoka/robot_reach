@@ -10,7 +10,8 @@ from the rendered image to the occlusion mask, colouring by the camera.
     uv run --script docs/record_ready_hero.py --out reports/media/ready-hero
     uv run --script docs/record_ready_hero.py --use-cases ready_to_pick,camera_clear --compare named:ready_to_pick -- /abs/ready-explorer --port 0
 
-Starts and stops its own viewer (`python -m robot_reach ready ur5e_belt --port 0`); saves stills + a .webm.
+Starts and stops its own viewer (`python -m robot_reach ready ur5e_belt --port 0`); saves stills + a .webm, then
+encodes it to hero.mp4 (2.5x speed) + hero.gif, the files build_ready_report.py and site/build_site.py --features read.
 """
 
 from __future__ import annotations
@@ -53,6 +54,8 @@ def main() -> int:
     ap.add_argument("cmd", nargs="*", help="the viewer's launch command (default: python -m robot_reach ready ur5e_belt --port 0)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
+    for old in a.out.glob("*.webm"):  # WHY: the encode below takes the one video this run records
+        old.unlink()
     proc, url = start_viewer(a.cmd or None)
     heights = [int(h) for h in a.heights.split(",") if h]
     w = a.settle_ms
@@ -156,7 +159,20 @@ def main() -> int:
             proc.kill()
     (a.out / "record.log").write_text("\n".join(log) + "\n")
     print("\n".join(log))
+    encode(a.out)
     return 0
+
+
+def encode(out: Path, speed: float = 2.5) -> None:
+    """The recorded .webm -> hero.mp4 (h264, `speed`x, page-load seconds trimmed) + hero.gif."""
+    webm = next(out.glob("*.webm"))
+    mp4, gif = out / "hero.mp4", out / "hero.gif"
+    # WHY -ss 7: the first seconds are the page loading, the scene being built and software-WebGL toast
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "7", "-i", str(webm), "-vf", f"setpts=PTS/{speed},scale=1280:-2", "-an",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", "-preset", "slow", "-movflags", "+faststart", str(mp4)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-vf",
+                    "fps=7,scale=720:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+                    str(gif)], check=True)
 
 
 if __name__ == "__main__":

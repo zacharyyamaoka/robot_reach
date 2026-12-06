@@ -32,18 +32,18 @@ uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m ro
 ## The API
 
 ```python
-import robot_reach as rr
+import robot_reach as reach
 from robot_reach.robots import ur5e
 
-result = rr.analyze(ur5e())                 # FK cloud + reach map + joint maps + joint ranges
+result = reach.analyze(ur5e())              # FK cloud + reach map + joint maps + joint ranges
 result.save("out/ur5e")                     # the result log: npz + result.json, no pickle
-rr.load("out/ur5e").display()               # viser; the arm is rebuilt from its recorded factory
+reach.load("out/ur5e").display()            # viser; the arm is rebuilt from its recorded factory
 ```
 
 Your own arm is two batched functions:
 
 ```python
-arm = rr.Arm(
+arm = reach.Arm(
     name="my_arm",
     joint_names=("q1", "q2", "q3"),
     lower=(-3.0, -1.0, -2.5),
@@ -54,7 +54,7 @@ arm = rr.Arm(
 )
 ```
 
-One-pose-at-a-time functions work too: `rr.Arm.from_scalar(name, joints, lower, upper, fk, ik)`.
+One-pose-at-a-time functions work too: `reach.Arm.from_scalar(name, joints, lower, upper, fk, ik)`.
 Optional hooks: `skeleton` (points to draw), `mass_points` + `masses` + `torque_limits` (static
 gravity torque), `singular` (a mechanism's own singularity test), `configurations` (names the IK
 solutions, below), `collision` (a thin adapter, below), `meta["home"]`,
@@ -86,9 +86,9 @@ solver's slot (the closed-form slot's elbow sign flips meaning with the shoulder
 ## Downstream: sample a workspace
 
 ```python
-ws = rr.load("out/ur5e").workspace()                              # a ReachableWorkspace
+ws = reach.load("out/ur5e").workspace()                           # a ReachableWorkspace
 ws.dexterous.sample(3, rng)                                       # PoseSamples: pose (3,4,4), q, configuration
-belt = rr.Box(center=(0.5, 0.0, 0.2), size=(0.4, 0.6, 0.2))
+belt = reach.Box(center=(0.5, 0.0, 0.2), size=(0.4, 0.6, 0.2))
 ws.hemisphere.inside(belt).only(elbow="up").sample_pairs(100, rng)   # (100, 2): A -> B, one IK configuration
 ws.regions.register("steep", ws.hemisphere.within(30))            # now ws.steep, ws.regions["steep"]
 ```
@@ -339,7 +339,7 @@ uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m ro
 
 ```python
 from robot_reach.placement import Param, ReachGrid, WorkBox, optimise
-grid = ReachGrid.from_result(rr.load("out/ur5e_urdf"))
+grid = ReachGrid.from_result(reach.load("out/ur5e_urdf"))
 s = optimise(grid, WorkBox(size=(0.6, 0.4, 0.2), center=(0, 0, 0.1)), kind="top_down", secondary="highest",
              params={"x": Param.free(-1.2, 1.2), "y": Param.free(-1.2, 1.2), "z": Param.free(0.0, 1.2)})
 s.best.describe(); s.options   # distinct options, best first
