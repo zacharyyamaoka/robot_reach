@@ -20,6 +20,10 @@ just sets of points, all evaluated with the same orientations. 90% of the time i
 not data: it is a generator (`lattice`) that makes a lattice at its own step. The bubble is the same kind of generator
 (FK cloud -> fitted shape -> lattice).
 
+WHY `PositionSet` lives in robot_geometry_utils (Zach, 2026-12-06: "Pure numpy things with typed boundaries"): the
+type is the boundary, the generators here (bubble, lattice, from_interests) are robot_reach's; `reach.PositionSet` and
+`robot_reach.points.PositionSet` are re-exports of the one class.
+
 WHY the type is named for what it holds (Zach, 2026-12-06: "the type name tells you what it is; the backend is free to
 change; the semantic layer matters"): `PositionSet` (was `PointSet`, kept one release as a deprecated alias) and
 `OrientationSet` are the two inputs; a pose is their product, made inside the analysis, never an input.
@@ -37,77 +41,20 @@ Named things are read from where they already live (duck-typed, never imported):
 
 from __future__ import annotations
 
-import re
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
-from .generators import frames as _frames
-from .generators import points as _points
+from robot_geometry_utils import frames as _frames
+from robot_geometry_utils import points as _points
+from robot_geometry_utils.sets import PositionSet, check_name
+
 from .sampling import Box, GridShape, fit_grid, fk_cloud
 
 BUBBLE = "bubble"  # the default analysis' own set: `analyze()`'s grid, saved as reach.reach.npz
 GRID_SHAPES = ("box", "sphere", "cylinder", "hull")
-_SEGMENT = re.compile(r"[A-Za-z0-9_\-+. ]+")
-
-
-def check_name(name: str) -> str:
-    """A set name is also its file name under `sets/`: segments of letters, digits, `_ - + . space`, joined by `/`
-    (`pick/01` groups by prefix). Never empty, never `..`, never a leading dot or a surrounding space."""
-    if not isinstance(name, str) or not name:
-        raise ValueError(f"a point set needs a name, got {name!r}")
-    for segment in name.split("/"):
-        if not _SEGMENT.fullmatch(segment) or segment.startswith(".") or segment != segment.strip():
-            raise ValueError(f"point set name {name!r}: each '/'-separated part is letters, digits, '_-+. ' "
-                             "(no leading dot or surrounding spaces)")
-    return name
-
-
-@dataclass(frozen=True, eq=False)
-class PositionSet:
-    """Named positions (P, 3) in the arm's base frame, m: one of an analysis' two inputs (the other is its ONE
-    `OrientationSet`). Knows nothing about what made it: `source` records it (provenance only, never read to solve)."""
-
-    name: str
-    positions: np.ndarray
-    source: dict = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        check_name(self.name)
-        positions = np.asarray(self.positions, float).reshape(-1, 3)
-        if not len(positions) or not np.all(np.isfinite(positions)):
-            raise ValueError(f"position set {self.name!r}: positions must be finite and not empty")
-        object.__setattr__(self, "positions", positions)
-        object.__setattr__(self, "source", dict(self.source))
-
-    @property
-    def kind(self) -> str:
-        """"points" for every set made today. "pose" only for a set READ from a file saved before 2026-12-06 that
-        carried its own single orientation (its saved `ReachMap` keeps that orientation; read-only legacy)."""
-        return "pose" if self.source.get("generator") == "pose" else "points"
-
-    @property
-    def step_xyz(self) -> tuple[float, float, float] | None:
-        """The lattice step per axis (m) when a generator recorded one."""
-        value = self.source.get("step_m")
-        if value is None:
-            return None
-        return tuple(float(v) for v in np.broadcast_to(np.asarray(value, float), (3,)))
-
-    @property
-    def step(self) -> float | None:
-        """The lattice step (m, the smallest axis's) when a generator recorded one: the voxel size it is drawn at."""
-        xyz = self.step_xyz
-        return None if xyz is None else min(xyz)
-
-    def __len__(self) -> int:
-        return len(self.positions)
-
-    def __repr__(self) -> str:
-        step = f" @ {self.step * 1000:.0f} mm" if self.step else ""
-        return f"PositionSet({self.name!r}, {len(self)} points{step}, {self.source.get('generator', '?')})"
 
 
 # ================================================================================ generators: anything -> PointSet

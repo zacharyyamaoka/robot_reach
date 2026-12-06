@@ -14,8 +14,8 @@ WHY a separate module and viewer (Zach, 2026-12-06): "The current viewer is all 
 configuring it. When we compare, we're no longer doing the analysis — the input is finished analyses."
 Recommendation it builds: reports/reach-compare-proposals-2026-12-06.html (box coverage + overlay shells + atlas).
 
-The judgement, the same one the placement view makes for its box (copied here, not imported: placement.py is leaving
-the package): a world point is moved into a robot's BASE frame and looked up on its saved lattice, NEAREST voxel;
+The judgement, the same one robot_placement's view makes for its box (copied here, not imported: robot_placement is an
+add-on that imports robot_reach, so robot_reach may not import it back; its tests/test_agreements.py keeps the two equal): a world point is moved into a robot's BASE frame and looked up on its saved lattice, NEAREST voxel;
 outside the lattice = not reached. The oriented levels are judged against the WORLD's down moved into the base frame,
 so a tilted base is judged on what is top-down in the world, not on its own -Z:
 - reachable: at least one sampled orientation has a checked IK solution;
@@ -204,8 +204,8 @@ class ReachVoxels:
 def covered_mask(robot: ReachVoxels, world_points: np.ndarray, pose, level: str = "reachable",
                  approach_world=WORLD_DOWN) -> np.ndarray:
     """(N,) bool: which world points the robot reaches at `level` from base pose `pose` (6,). The placement view's
-    `covered_mask` without its belt-plane check (the compare view has no belt), copied so compare does not depend on
-    placement.py."""
+    `covered_mask` without its belt-plane check (the compare view has no belt), copied so robot_reach does not depend
+    on its add-on robot_placement."""
     T = pose_matrix(pose)
     local = (np.asarray(world_points, float) - T[:3, 3]) @ T[:3, :3]
     idx = robot.lookup(local)

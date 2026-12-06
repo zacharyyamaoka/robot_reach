@@ -1,32 +1,18 @@
-"""Pure point and orientation generators: numpy in, numpy out.
+"""`robot_reach.generators` moved to its own package, `robot_geometry_utils` (Zach, 2026-12-06): this re-exports it.
 
-    from robot_reach.generators import frames, orientations, points
+    from robot_geometry_utils import frames, orientations, points      # the home now
+    from robot_reach.generators import frames, orientations, points     # still works: the same modules
 
-    belt = points.posed(points.box_lattice(size=(0.4, 0.8, 0.0), step=0.025), belt_pose)       # (P, 3)
-    views = orientations.fibonacci_directions(300)                                              # (V, 3)
-    cone = orientations.tilt_rings(approach=(0, 0, -1), tilt_step_deg=45, max_tilt_deg=90)      # (D, 3), tilt (D,)
-    rotations = frames.frames_from_axis(cone.directions, orientations.rolls(6))                  # (D * 6, 3, 3)
-
-The purity contract (tests/test_generators.py checks it with an ast walk, and checks that the walk goes red on a
-planted violation):
-
-1. Imports: numpy, math, dataclasses, typing, __future__, and this folder's own modules only. Never robot_reach
-   (not even `from ..arm`), robot_msgs, viser, matplotlib, scipy, json, pathlib, time, os, random.
-2. numpy in -> numpy out. Arrays are (N, 3) points, (N, 3) unit directions, (N, 3, 3) rotations with the approach
-   in a stated column, (4, 4) poses. Angles in radians unless the name ends in `_deg`.
-3. No I/O, no clock, no global state, no unseeded randomness (randomness takes an explicit `rng`).
-4. Never mutates an argument; always returns a new array.
-
-WHY a folder that imports nothing outside itself (docs/proposals/api-layout-2026-12-06.md, P2 step 1): the
-generators were scattered over orientations, sampling, viewer, placement and ready, with eleven copies of the same
-helpers. One home with this rule lets bam grasping (graspnet-style anchors) and robot_reach share one copy, and lets
-step 2 move the folder to its own `robot_generators` package with a `git mv`.
-
-WHY arrays, not types: the types (`OrientationSet`, `PointSet`) belong to the package that gives them meaning
-(robot_reach's levels need named orientation subsets; a grasp table needs a view index). robot_msgs owns the
-message types (Pose, Point); this folder owns neither, so it cannot drift from either.
+WHY a re-export and not a copy: one copy of the generators is the point of the move (docs/proposals/
+api-layout-2026-12-06.md, P2 step 2). robot_reach depends on robot_geometry_utils (numpy only), never the reverse.
 """
 
-from . import frames, orientations, points
+import sys as _sys
+
+from robot_geometry_utils import frames, orientations, points
+
+# `import robot_reach.generators.frames` / `from robot_reach.generators.points import box_lattice` keep resolving
+for _name, _module in (("frames", frames), ("orientations", orientations), ("points", points)):
+    _sys.modules[f"{__name__}.{_name}"] = _module
 
 __all__ = ["frames", "orientations", "points"]

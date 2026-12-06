@@ -5,9 +5,8 @@
 Flags: `--media` re-makes site/media/ from the raw recording (`out/site_media_raw/`) and the saved results' figures
 (`out/site/<arm>/figures/`); without it the committed media are reused as they are, so a copy-only rebuild never
 re-encodes the video. `--run` re-executes `site/quickstart.py` and keeps its printed output in `site/quickstart.out`.
-`site/record_media.py` runs all of it after a fresh recording. `--features` re-imports the placement and ready-pose
-recordings (`reports/media/placement-hero/`, `reports/media/ready-hero/`, made by `docs/record_placement_hero.py` and
-`docs/record_ready_hero.py` from the real viewers) into site/media/ as `placement-*` / `ready-*`.
+`site/record_media.py` runs all of it after a fresh recording. `--features` re-imports feature recordings listed in
+`FEATURES` (none since the placement and ready-pose features moved to their own packages, 2026-12-06).
 
 Inputs, all real (nothing on the page is hand-typed output):
 
@@ -63,13 +62,9 @@ QUICKSTART_OUT = SITE / "quickstart.out"
 API_MD = ROOT / "docs" / "api.md"
 GITHUB = "https://github.com/zacharyyamaoka/robot_reach"
 REPORT_MEDIA = ROOT / "reports" / "media"  # gitignored; only --features reads it
-# The feature recordings the page shows: (source dir, prefix, stills). Every still is a real headless-Chrome capture of
-# that viewer; WHY a fixed list: these dirs also hold debug captures, and bam_fb_v2 ones (placement-fb*,
-# placement-collision) must never reach the public page.
-FEATURES = (
-    ("placement-hero", "placement", ("01-optimised", "02-wide-gaps", "04-slice-x", "06-optimised-top-down")),
-    ("ready-hero", "ready", ("01-ready", "02-tall-items", "04-0-rest", "05-colour-camera")),
-)
+# The feature recordings the page shows: (source dir, prefix, stills). WHY empty (2026-12-06): the placement and ready-pose
+# recordings left with those features (robot_placement, robot_ready_pose); `--features` is kept for the next one.
+FEATURES: tuple = ()
 ARMS = ("pendulum", "rr", "five_bar", "shoulder3", "ur5e")
 TITLES = {"pendulum": "Pendulum", "rr": "RR arm", "five_bar": "Five-bar (closed chain)", "shoulder3": "3-joint shoulder", "ur5e": "UR5e"}
 TASKS = {"position": "position", "axis": "position + approach axis", "pose": "full pose"}
@@ -312,24 +307,6 @@ def build(media: bool = False, run: bool = False, features: bool = False) -> Pat
         "@@QUICK_OUT@@": esc(nb_out),
         "@@INSTALL@@": code(f'pip install "robot-reach[viz] @ git+{GITHUB}"\npython -m robot_reach examples', "bash"),
         "@@GITHUB@@": GITHUB,
-        "@@PLACEMENT_VIDEO@@": feature_video("placement", "The placement viewer on the UR5e URDF, recorded from the running viewer in headless Chrome: "
-                                             "<b>Optimise</b> puts the base where it covers a 600 × 400 × 200 mm box, the box widened to 1.7 m, "
-                                             "slices stepped through, then the same search for <b>top down</b>."),
-        "@@SHOTS_PLACEMENT@@": "".join([
-            still("placement-01-optimised", "Optimised for <b>reachable</b>: 100 % of the 600 × 400 × 200 mm box (585 of 585 points), base 628 mm up."),
-            still("placement-02-wide-gaps", "Widen the box to 1.7 m: 69.6 % covered; the red dots are the box points no checked IK solution reaches."),
-            still("placement-04-slice-x", "A slice across the box: per layer, the reach map on that plane and the points it misses."),
-            still("placement-06-optimised-top-down", "Re-optimised for <b>top down</b> (the tool straight down, judged in the world): 97.5 % of the wide box, base 96 mm up."),
-        ]),
-        "@@READY_VIDEO@@": feature_video("ready", "The ready-pose viewer on a UR5e + Robotiq 2F-85 beside a belt under an overhead camera, recorded "
-                                         f"{recorded('ready')} from the running viewer: item height as a slider, ranks stepped through, the "
-                                         "<b>rest</b> and <b>ready</b> use cases, the camera's real pixels and its occlusion mask, colour by the camera's view."),
-        "@@SHOTS_READY@@": "".join([
-            still("ready-01-ready", "Rank 1 of 8,520 passing candidates for 60 mm items: score 0.949, each pick spot labelled with its distance and time."),
-            still("ready-02-tall-items", "Items 220 mm tall: the passing set and the pick both move (score 0.934, hand 230 mm up)."),
-            still("ready-04-0-rest", "The <b>rest</b> preset: a different weighting, a pose that holds itself with the least torque, out of the way."),
-            still("ready-05-colour-camera", "Colour by <b>out of the camera's view</b>: how much of the belt each pose hides from the overhead camera."),
-        ]),
         "@@ARMS_TABLE@@": arms_table(sums),
         "@@SHOTS_VIEWER@@": "".join([
             still("01-ur5e-workspace", "The UR5e's workspace, coloured by level: how much of the pose the arm controls at each point."),
@@ -524,7 +501,7 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <style>@@PT_CSS@@</style></head><body>
 <header class="nav"><div class="nav-in">
 <a class="brand" href="#top">@@MARK@@<span>robot_reach</span></a>
-<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#how-it-fits">How it fits</a><a href="#viewer">Viewer</a><a href="#placement">Placement</a><a href="#ready">Ready poses</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#how-it-fits">How it fits</a><a href="#viewer">Viewer</a><a href="#addons">Add-ons</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
 <button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
 </div></header>
 <main class="pt-landing" id="top">
@@ -533,17 +510,14 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <div class="hero-copy">
 <p class="eyebrow">Robot kinematics · open source, MIT</p>
 <h1 class="wordmark">@@MARK@@<span>robot_reach</span></h1>
-<p class="lead">A robot description in; FK, IK and the workspace they reach out. Sample it, place the robot, pick its ready pose. Any number of joints, live in viser.</p>
+<p class="lead">A robot description in; FK, IK and the workspace they reach out. Sample it. Any number of joints, live in viser.</p>
 <p class="sub">Load a RobotDescription, a URDF or your own two functions. robot_reach maps where the tool can go and with how much
 of the pose, keeps every IK solution it finds, re-checks each one, and lets you sample targets from the workspace you trust.
-Then use it: sample poses from named regions (top down, hemisphere, dexterous, your own), find where to mount the base so it
-covers a workspace, and pick a ready or rest pose by weighted criteria. Compute once, save plain arrays, click around in
-viser while Python recomputes.</p>
+Then use it: sample poses from named regions (top down, hemisphere, dexterous, your own). Compute once, save plain arrays,
+click around in viser while Python recomputes.</p>
 <div class="actions">
 <a class="btn primary" href="#happy-path">Quickstart</a>
 <a class="btn" href="#viewer">See the viewer</a>
-<a class="btn" href="#placement">Place a robot</a>
-<a class="btn" href="#ready">Ready poses</a>
 <a class="btn" href="@@GITHUB@@">GitHub</a>
 </div>
 </div>
@@ -557,14 +531,13 @@ clicked and its IK solutions stepped through, the workspace levels, a cut, then 
 </section>
 
 <section id="happy-path">
-<div class="section-head"><h2>Load a robot, get its workspace, sample it, place it</h2>
+<div class="section-head"><h2>Load a robot, get its workspace, sample it</h2>
 <p>Kinematics is the centre: an arm is its forward and inverse kinematics. Everything else (the workspace, the
 joint-space maps, the viewer) is computed from those two functions.</p></div>
 <ol class="stages">
 <li><a href="#quick"><span class="n">1</span><strong>Load a robot</strong><p>A <code>RobotDescription</code>, a URDF, or your own <code>fk(q)</code> and <code>ik(T)</code> as batched numpy. Numeric multi-seed IK when there is no closed form.</p></a></li>
 <li><a href="#quick"><span class="n">2</span><strong>Workspace</strong><p><code>reach.analyze(arm)</code>: FK sizes the space, IK runs at every point × orientation and keeps every solution. Each point gets a level: how much of the pose the arm controls there.</p></a></li>
 <li><a href="#quick"><span class="n">3</span><strong>Sample</strong><p><code>result.workspace()</code> has named, nested regions; narrow one to a zone and an IK configuration and draw poses, each with the joint angles that reach it.</p></a></li>
-<li><a href="#placement"><span class="n">4</span><strong>Place it</strong><p><code>placement.optimise</code>: the base pose (any of x, y, z, roll, pitch, yaw free) that covers the most of a box, under the workspace kind you need.</p></a></li>
 </ol>
 <div class="quick" id="quick" style="margin-top:24px">
 @@QUICK@@
@@ -578,8 +551,8 @@ joint-space maps, the viewer) is computed from those two functions.</p></div>
 <div class="section-head"><h2>How it fits together</h2>
 <p>The types are the boxes; the functions that turn one into the next are the arrows. First a robot becomes
 an <code>Arm</code> and <code>analyze</code> turns it into a <code>ReachResult</code>. Each branch after that is
-one use of it: store and view, sample targets, place the base; and from the robot itself, ready and rest poses as
-robot_msgs <code>NamedPose</code>s. Every name here is looked up in the package when this page is built, and the build
+one use of it: store and view, sample targets, named position sets. Placing the base and ready / rest poses are
+<a href="#addons">add-ons</a> in their own packages. Every name here is looked up in the package when this page is built, and the build
 stops if one is missing, so the picture is the code.</p></div>
 @@SD_KEY@@
 @@SD_OUTER@@
@@ -618,29 +591,14 @@ motor torque, or a linkage that cannot close.</p></div>
 <div class="grid">@@SHOTS_JOINT@@</div>
 </section>
 
-<section id="placement">
-<div class="section-head"><h2>Where to put the robot</h2>
-<p>Give a box-shaped workspace (a belt, a bin, a table) and say which of the six base numbers are free. <code>placement.optimise</code>
-searches them against the saved reach map, nothing re-solved, and ranks the options by coverage, then by a secondary preference
-(highest, lowest, most margin). The workspace kind changes the answer a lot: reachable, top down, hemisphere and dexterous are
-judged against the world's down, so a hanging or tilted base is scored on what is top down in the world.</p></div>
-@@PLACEMENT_VIDEO@@
-<div class="grid grid-2">@@SHOTS_PLACEMENT@@</div>
-<p class="footnote">Live: <code>python -m robot_reach placement &lt;saved result&gt;</code>. In Python: <code>robot_reach.placement</code>
-(<code>ReachGrid</code>, <code>WorkBox</code>, <code>Param.free / fixed</code>, <code>optimise</code>), with the arm's body kept clear of
-the belt plane by default. For a single height over a belt there is <code>robot_reach.mounting</code>.</p>
-</section>
-
-<section id="ready">
-<div class="section-head"><h2>Ready and rest poses, by weighted criteria</h2>
-<p>A ready pose waits over the work: quick to every item, near them, clear of what passes underneath, out of the camera's view,
-cheap to hold. Candidates are measured once into a table, so scoring is pure and fast and the weights and item height are
-sliders. The pick becomes a robot_msgs <code>NamedPose</code>.</p></div>
-@@READY_VIDEO@@
-<div class="grid grid-2">@@SHOTS_READY@@</div>
-<p class="footnote">Live: <code>python -m robot_reach ready ur5e_belt</code> (needs the UR5e and Robotiq 2F-85 URDFs). In Python:
-<code>robot_reach.ready.ready_pose(arm, zone, camera, "ready")</code>; for gates, a Pareto set and a NamedPose-ready record,
-<code>robot_reach.goals.solve(study, PoseGoal(...))</code>.</p>
+<section id="addons">
+<div class="section-head"><h2>Add-ons: where to put the robot, and where it waits</h2>
+<p>robot_reach answers what an arm can reach. Two packages build on that answer, each importing robot_reach, never the
+reverse: <a href="https://github.com/zacharyyamaoka/robot_placement">robot_placement</a> (the base pose that covers the most
+of a box, and a planar arm's mounting height over a belt) and <a href="https://github.com/zacharyyamaoka/robot_ready_pose">robot_ready_pose</a>
+(ready and rest poses by weighted criteria or by gates and a Pareto set, handed over as a robot_msgs <code>NamedPose</code>).
+The point and orientation generators and the <code>PositionSet</code> / <code>OrientationSet</code> types are in
+<a href="https://github.com/zacharyyamaoka/robot_geometry_utils">robot_geometry_utils</a> (numpy only).</p></div>
 </section>
 
 <section class="promises">
@@ -680,6 +638,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--media", action="store_true", help="re-make site/media/ from out/site_media_raw/ + out/site/*/figures/")
     ap.add_argument("--run", action="store_true", help="re-execute site/quickstart.py for its printed output")
-    ap.add_argument("--features", action="store_true", help="re-import the placement / ready recordings from reports/media/")
+    ap.add_argument("--features", action="store_true", help="re-import the FEATURES recordings from reports/media/")
     a = ap.parse_args()
     print(build(media=a.media, run=a.run, features=a.features))

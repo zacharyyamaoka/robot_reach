@@ -1105,6 +1105,22 @@ wheels = [
 ]
 
 [[package]]
+name = "robot-geometry-utils"
+version = "0.1.0"
+source = { editable = "/home/bam/robot_geometry_utils" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+]
+provides-extras = ["test"]
+
+[[package]]
 name = "robot-msgs"
 version = "0.23.0"
 source = { editable = "/home/bam/robot_msgs" }
@@ -1142,6 +1158,7 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "robot-geometry-utils" },
     { name = "robot-msgs" },
 ]
 
@@ -1172,6 +1189,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+    { name = "robot-geometry-utils", editable = "/home/bam/robot_geometry_utils" },
     { name = "robot-msgs", editable = "/home/bam/robot_msgs" },
     { name = "trimesh", marker = "extra == 'viz'" },
     { name = "viser", marker = "extra == 'test'", specifier = "==1.1.1" },

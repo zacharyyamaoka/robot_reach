@@ -2,7 +2,14 @@
 
 BAM Reach v2 (project note: ~/zach_brain/PROJECT - BAM Reach.md). Read README.md first.
 
-- Runtime deps stay numpy + robot_msgs. viser / matplotlib are extras, imported lazily.
+- Runtime deps stay numpy + robot_msgs + robot_geometry_utils. viser / matplotlib are extras, imported lazily.
+  WHY (Zach, 2026-12-06: "Pure numpy things with typed boundaries… the right package name is like robot_geometry_utils…
+  The type name tells you what it is; the backend is free to change"): the generators and the PositionSet /
+  OrientationSet types moved to /home/bam/robot_geometry_utils (numpy only); robot_reach re-exports both types.
+- Placement, mounting, ready / rest / goals, pick_viewer and camera_view are add-ons in their own repos
+  (/home/bam/robot_placement, /home/bam/robot_ready_pose). WHY (Zach, 2026-12-06: "robot reach can stand by itself; the
+  ready pose solvers are an add-on"; "agreed this is scope creep, remove it from this package"): they import robot_reach,
+  robot_reach NEVER imports them (`_moved.py` only names where they went). Don't add consumer features back here.
 - The `Arm` contract (arm.py docstring) is the API: batched FK/IK, every IK branch, a `Code` each. Changing it is a barrier: land it alone.
 - The library re-checks every IK claim (limits, FK round trip, collision, torque, singular). Never trust a solver's OK.
 - Saved results are pickle-free (`*.reach.npz`, `result.json`); bump the schema string when the layout changes.
@@ -10,10 +17,4 @@ BAM Reach v2 (project note: ~/zach_brain/PROJECT - BAM Reach.md). Read README.md
 - Angles shown to humans in degrees; data in radians, SI.
 - Verify viewer changes with the headless-viser skill (real browser), not only tests/test_viewer.py.
 - Host: when the robot loop is live, ≤2 worker processes, `taskset -c 2-5,16,17`.
-- Rest poses (`rest.py`, `rest_viewer.py`, `rest_plots.py`): footprint / clearance / holding power over a `Scene`. An arm's FK may keep
-  state (bam_fb_v2's MuJoCo data), so anything measuring from two threads goes through the viewer's `arm_lock`.
-- Arm-specific adapters (bam_fb_v2: bam_ws `docs/named_poses/rest_explorer/`) live with the arm, never here.
-- Pose goals (`goals.py`): a `PoseGoal` (clearances, held/limp, workspace + readiness, weights) -> gates, Pareto set, pick, NamedPose-ready
-  record. Robot-agnostic: no belt- or arm-specific code here; an arm's own sampler goes in `RestStudy.sampler`.
-- Ready / rest by weighted sum (`ready.py`, `ready_viewer.py`): measure candidates once (`PoseTable`, saved .ready.npz), `score` is pure and
-  fast so weights / item height are sliders. Cell numbers live in `examples.ready_example`, not in ready.py.
+- Arm-specific adapters (bam_fb_v2: bam_ws `docs/robot_reach_bam_fb_v2/`) live with the arm, never here.

@@ -24,15 +24,17 @@ classifiers = [
 # WHY numpy + robot_msgs only (Zach's dependency-free runtime cores; robot_msgs is the shared
 # vocabulary every new package depends on): the analysis must import with nothing heavier.
 # The viewer and the plots are extras.
-# robot-msgs 0.3.1: NamedPose.description (goals.py, rest.py). 0.23.0: IKFailure TORQUE_LIMITS / COLLISION / FK_MISMATCH,
-# the members robot_reach's Code aliases 1:1 (codes.FAILURES). Until 0.23 is on PyPI, CI installs robot_msgs from git main.
-dependencies = ["numpy>=1.26", "robot-msgs>=0.23.0"]
+# robot-msgs 0.23.0: IKFailure TORQUE_LIMITS / COLLISION / FK_MISMATCH, the members robot_reach's Code aliases 1:1
+# (codes.FAILURES). Until 0.23 is on PyPI, CI installs robot_msgs from git main.
+# WHY robot-geometry-utils (Zach, 2026-12-06: "Pure numpy things with typed boundaries… the right package name is like
+# robot_geometry_utils"): the point / orientation generators and the PositionSet / OrientationSet types moved there
+# (numpy only, below this package); robot_reach re-exports both types. Not on PyPI yet: CI installs it from git main.
+dependencies = ["numpy>=1.26", "robot-msgs>=0.23.0", "robot-geometry-utils>=0.1.0"]
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.8"]
 # WHY viser pinned to 1.1.1: the house viewer (viser-3d-viewer) pins it (client contract).
-# viser-3d-viewer itself is not on PyPI, so it is a dev-only group below: viewer.py and rest_viewer.py
-# import it lazily and fall back to plain viser without the house chrome.
+# viser-3d-viewer itself is not on PyPI, so it is a dev-only group below: viewer.py imports it lazily and fall back to plain viser without the house chrome.
 viz = ["viser==1.1.1", "matplotlib>=3.8", "trimesh"]
 test = ["pytest>=8", "matplotlib>=3.8", "viser==1.1.1"]
 
@@ -46,6 +48,7 @@ dev = ["viser-3d-viewer"]
 
 [tool.uv.sources]
 robot-msgs = { path = "/home/bam/robot_msgs", editable = true }
+robot-geometry-utils = { path = "/home/bam/robot_geometry_utils", editable = true }
 viser-3d-viewer = { path = "/home/bam/viser-3d-viewer", editable = true }
 
 [tool.hatch.build.targets.wheel]
