@@ -11,9 +11,12 @@
     from robot_reach import points     # named point sets: generators -> PointSet -> one analysis
     result = reach.analyze(ur5e(), points=[points.lattice("belt", belt, step=0.025), points.pose("pick/01", T)])
     result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("bin", xyz))
+
+    reach.compare(["out/ur3e", "out/ur5e", "out/ur10e"]).display()   # finished analyses side by side (compare_viewer)
 """
 
 from . import generators, points
+from .compare import Comparison, compare
 from .analyze import ReachResult, analyze, load
 from .arm import Arm, ArmMesh
 from .codes import CODE_COLORS, CODE_LABELS, LEVEL_NAMES, Code
@@ -51,6 +54,8 @@ __all__ = [
     "reach_map",
     "checked_inverse",
     "generators",
+    "Comparison",
+    "compare",
     "points",
     "ReachResult",
     "analyze",
