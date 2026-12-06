@@ -5,6 +5,9 @@
 WHY frozen once, never rebuilt: tests/test_generators.py checks that routing every caller through
 `robot_reach.generators` changed no number. Rebuilding this file from the new code would make the ruler the thing it
 measures. It also writes `result_v3_ur5e/`: a small result saved by the pre-point-sets code, so old results keep loading.
+
+It runs only on that old commit (it imports `robot_reach.placement` and `robot_reach.ready`, which moved to
+robot_placement / robot_ready_pose on 2026-12-06): a record of how the numbers were made, not a script to rerun.
 """
 
 from __future__ import annotations

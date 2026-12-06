@@ -17,11 +17,16 @@
     result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("drop", xyz))
 
     reach.compare(["out/ur3e", "out/ur5e", "out/ur10e"]).display()   # finished analyses side by side (compare_viewer)
+
+Add-ons (their own packages, importing this one; 2026-12-06): robot_placement (where to put the arm: placement,
+mounting height) and robot_ready_pose (ready / rest poses, goals, the pick IK debugger). The point / orientation
+generators and the PositionSet / OrientationSet types live in robot_geometry_utils (numpy only); both types are
+re-exported here.
 """
 
 import warnings as _warnings
 
-from . import generators, points, schema
+from . import _moved, generators, points, schema
 from .compare import Comparison, compare
 from .analyze import ReachResult, analyze, load
 from .arm import Arm, ArmMesh
@@ -33,6 +38,8 @@ from .points import PositionSet
 from .reach import ReachMap, checked_inverse, reach_map
 from .sampling import Box, Cylinder, FKCloud, fk_cloud
 from .workspace import NearestPose, PoseSampler, PoseSamples, ReachableWorkspace, Regions, WorkspaceRegion
+
+_moved.install()  # `import robot_reach.placement` etc. say where they went (robot_placement, robot_ready_pose)
 
 __all__ = [
     "Arm",

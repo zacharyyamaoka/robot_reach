@@ -278,8 +278,8 @@ print("same arm via arm_from_description:", arm_from_description(TinyDescription
 # What crosses a package boundary today. robot_reach's own outputs are numpy arrays and its result
 # log; it hands robot_msgs types at two seams:
 #
-# - **`NamedPose`** (`robot_msgs.manipulation`): the rest-pose solver's pick becomes one
-#   (`goals.to_named_pose(record)`), and `rest.named_poses()` reads a robot_msgs named-poses JSON.
+# - **`NamedPose`** (`robot_msgs.manipulation`): the ready / rest pose solvers (the add-on package
+#   robot_ready_pose since 2026-12-06) hand their pick over as one.
 # - **rotation helpers** (`robot_msgs.geometry.rotations.quat_from_matrix`, `xyzw_to_wxyz`): the
 #   viewers pose meshes with them.
 #
@@ -346,7 +346,6 @@ finally:
 # ```bash
 # uv run --project /home/bam/robot_reach --extra viz python -m robot_reach examples
 # uv run --project /home/bam/robot_reach --extra viz python -m robot_reach urdf /abs/path/robot.urdf --floor 0.0
-# uv run --project /home/bam/robot_reach --extra viz python -m robot_reach rest shoulder3 --solve
 # ```
 #
 # In Python: `rr.load("out/ur5e").display()`. Click a voxel to put the arm there; **Next ▶** walks

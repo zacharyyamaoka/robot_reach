@@ -1,6 +1,6 @@
 # robot_reach — BAM Reach v2
 
-**Landing page: https://zacharyyamaoka.github.io/robot_reach/** (quickstart with its real output, the viewer, robot placement and ready poses, recorded from the running viewers).
+**Landing page: https://zacharyyamaoka.github.io/robot_reach/** (quickstart with its real output and the viewer, recorded from the running viewer).
 
 Reachability of any arm, in **Cartesian space** and **joint space**, from FK and IK passed in as
 pure functions. Compute once, save the result, look at it in viser any time later.
@@ -145,8 +145,8 @@ Workspace panel gets one checkbox per set. Why it matters, measured on the
 UR5e: at the edge of reach the coarse bubble's nearest-voxel answer and a dense 25 mm belt disagree on ~5 % of the belt,
 in both directions (`docs/proposals/point_sets.py`).
 
-The point and orientation generators themselves are pure numpy in `robot_reach.generators` (`frames`, `orientations`,
-`points`; importable without the rest of the package's types), and `OrientationSet.from_rotations(R)` turns any
+The point and orientation generators themselves are pure numpy in **robot_geometry_utils** (`frames`, `orientations`,
+`points`; numpy only, re-exported as `robot_reach.generators`), and `OrientationSet.from_rotations(R)` turns any
 generator's rotations into a set the engine can level: a level whose orientations the set never tested (a Fibonacci set
 has no exact "down") is reported **not tested**, never claimed. Details: docs/api.md §2b-2c.
 
@@ -232,186 +232,28 @@ matches a closed-form branch). It is slower than closed form — UR5e quick map 
 131k targets) ~75 s vs ~19 s for the 132-orientation closed-form map — so pass `ik=` when you have
 one. `quick=True` (default) samples 48 orientations at a grid step of extent/12.
 
-## Find a good ready/rest pose for any arm
+## Add-ons: placement and ready poses (their own packages)
 
-Where should an arm wait? `robot_reach.rest` measures one pose over a scene and the explorer shows
-it: the arm in 3D, and beside it the three numbers that decide a rest pose.
+robot_reach answers "what can this arm reach". Two packages build on that answer, each importing robot_reach (never the
+reverse; Zach, 2026-12-06: "robot reach can stand by itself; the ready pose solvers are an add-on. Usually we place the
+robot based on reach considerations, and then separately we may further optimise on other considerations"):
 
-```bash
-uv run --project /home/bam/robot_reach --extra viz python -m robot_reach rest shoulder3
-```
+- [**robot_placement**](https://github.com/zacharyyamaoka/robot_placement): where to put the base so it covers the most
+  of a box (`placement.optimise` over `ReachGrid.from_result(result)`), and a planar arm's mounting height over a belt.
+  `python -m robot_placement`.
+- [**robot_ready_pose**](https://github.com/zacharyyamaoka/robot_ready_pose): ready and rest poses (weighted sum, or
+  gates + Pareto + a NamedPose-ready record), the pick IK debugger, the overhead camera's view. `python -m robot_ready_pose`.
 
-- **Footprint**: how far the hand reaches from a reference line (the belt's centre line, the
-  shoulder's vertical) across and along, the hull area of the whole arm on the plane, and how far
-  anything sticks past the arm's lane toward a neighbouring arm.
-- **Clearance**: the lowest arm point over the region (the belt between its edges), measured along
-  the plane's normal, and the clearance over each keep-out (a rail). Red only under the gate.
-- **Holding power**: static gravity torque per joint by virtual work (tau = dU/dq through the arm's
-  own FK, so a five-bar's closure is handled by its FK), into copper watts per motor
-  (P = 3/2·R·i², i = |tau| / (kt·ratio)), or your measured `torque(q)` / `power(q, tau)`.
-
-The template for your arm, in order (the shoulder3 example is `robot_reach.examples.rest_example`):
-
-1. **The arm**: an `Arm` with masses (`mass_points` + `masses`) and, for real clearance, geometry:
-   `meshes` + `mesh_poses` (CAD), or `rest.with_link_boxes(arm, width)` to fatten a skeleton.
-2. **The scene** (arm frame, z up): `Scene(origin=<a point on the reference line>, across=, along=,
-   plane_point=, plane_normal=, region_across=(lo, hi), keepouts=(KeepOut("rail", top=, across=),),
-   neighbours=("along",), lane_along=(lo, hi), min_clearance=)`. Coordinates are measured from
-   `origin`: across, along, up.
-3. **The motors**: `Motor(kt, resistance, ratio)` per joint (`Motor.from_kv` for a Kv), or a
-   measured `power(q, tau)`.
-4. **Criteria before options**: `Gate`s (pass/fail) and anchored `Criterion`s (score 1 at `best`,
-   0 at `worst`), fixed before you look at the candidates.
-5. **The poses**: named poses from a robot_msgs named-poses JSON (`--poses`; name, description and
-   digest shown) and candidates from any plain JSON (`--candidates`), then
-   `rank(reports_for(study), study.gates, study.criteria)`.
-
-```python
-import numpy as np
-
-from robot_reach.rest import Criterion, Gate, KeepOut, Motor, RestStudy, Scene, with_link_boxes
-from robot_reach.robots import shoulder3
-
-arm = with_link_boxes(shoulder3(), width=0.05, names=("base", "upper", "forearm"))
-scene = Scene(origin=(0.0, 0.0, 0.0), plane_point=(0.35, 0.0, -0.05), region_across=(0.15, 0.55),
-              keepouts=(KeepOut("far rail", top=0.0, across=(0.55, 0.58)),), lane_along=(-0.15, 0.15),
-              min_clearance=0.10)
-study = RestStudy(arm, scene, motors=(Motor(kt=0.10, resistance=0.25, ratio=15.0),) * arm.dof, hand=("forearm",),
-                  gates=(Gate(">= 100 mm over the belt", "clearance_m", min=0.10),),
-                  criteria=(Criterion("low holding power", "power_w", 2.0, best=0.0, worst=3.0),))
-print(study.measure(np.deg2rad([0.0, 45.0, -90.0])).headline())
-```
-
-```text
-{'footprint': '407 mm from the line · hull 0.022 m²', 'clearance': '168 mm', 'holding': '2.66 W'}
-```
-
-A candidates file is a list of rows (or `{"candidates": [...]}`, or `{name: row}`), each naming its
-joints in radians (`q_rad`, `joint_rad`) or degrees (`q_deg`, `joint_deg`); a study's `aliases` map
-other joint names (`J1`) to the arm's:
-
-```json
-{"candidates": [{"name": "fist up", "description": "claw up beside the forearm",
-                 "joint_deg": {"J1": -2, "J2": 40, "C1": 70, "W1": 120, "W2": 90, "W3": 0}}]}
-```
-
-Viewer options (after the spec): `--pose NAME`, `--set JOINT=DEG` (a scripted jog), `--export DIR`
-(one PNG + metrics JSON per pose and `index.json` with the ranking), `--out DIR` (where the
-**Save PNG + card** button writes), `--no-view`, `--port`. The spec is an example name,
-`/abs/file.py:func` or `module:func` returning a `RestStudy`.
-
-### Pick IK debugger (`robot_reach.pick_viewer`)
-
-Debug an arm's picks: a looked-at scene (point cloud, keep-out boxes, the belt), each object's top-ranked grasp as a clickable
-claw section, and every IK solution of the one you click - the arm posed there, Prev / Next through them, every check with ✓ / ✗ and
-a tooltip (what it tests, where its limit comes from), only the offending links red, an unreached branch still drawn (red) - beside a
-reach map of where grasps are reachable at all. An opening slider, Re-solve, a drag gizmo that re-solves where you leave it.
-
-Robot-agnostic like the rest-pose explorer: everything about the arm comes through a `PickSource` (`looks`, `load`, `solve`,
-`retarget`, `reach`), which lives with the arm. bam_fb_v2's is bam_ws `src/dev/bam_rack_twin/bam_rack_twin/pick_ik.py`
-(launcher `src/dev/bam_rack_twin/scripts/pick-ik-debugger`). `tests/test_pick_viewer.py` drives it with a fake source.
-
-### Solve for the best pose of a use case
-
-Zach's four cases (*"you have a robot arm ... define a workspace where you want to do picking and then
-like zones that you need to stay clear of ... and then within that zone you can pick the ideal
-position"*) are each a `PoseGoal` with a few settings, solved on any `Arm`:
-
-```bash
-uv run --project /home/bam/robot_reach --extra viz python -m robot_reach rest shoulder3 --solve
-```
-
-| Setting | What it says | Example (a belt) |
-|---|---|---|
-| `clearances` | least distance per scene zone (`"plane"` or its label, a keep-out's name, `"lane"`); `0` = touching allowed, `None` = ignored | 0.120 m while waste flows, ~0.020 m over an empty belt, 0 with the machine off |
-| `torque` | `"held"` (energy = copper W) or `"limp"` (torque off: a passive rest that settles within `settle_deg` and survives a `kick_deg` nudge; energy 0) | `"limp"` when the machine is off |
-| `workspace` | the task poses to be ready for (tool poses solved by the arm's IK or a numeric IK, or your planner's joint configurations); **readiness** = time to each (trapezoid per joint under `Arm.velocity_limits` / `acceleration_limits`, the slowest joint), mean and worst | hover points over the pick zone |
-| `weights` | over `energy` (W), `readiness` (s), `compactness` (the hand's reach from the reference line), `occlusion` (fraction of the workspace a `Camera` loses behind the arm) | ready: readiness 3, energy 1 |
-
-Gates first (clearances, limits less `stop_margin_deg`, closure, self-collision, torque limits when
-held, the passive rest when limp, your own `Gate`s), then a weighted score over objectives normalised
-over the poses that pass (or your `anchors`). `solve` samples the joint space (a closed chain through
-its FK: a pose that does not close fails), refines the best few by a pattern search, and returns the
-Pareto set, the pick and a NamedPose-ready `record` (a one-line description with the headline numbers,
-a why listing the settings and the result; `goals.to_named_pose(record)`).
-
-**Limp, what is modelled**: gradient flow on the potential of the arm's point masses through its own
-FK (no inertia, so no overshoot); the joint limits are the hard stops; a joint holds while its gravity
-torque is under `Arm.friction` (the pick also reports where it would end with no friction at all); a
-zone the goal lets it touch holds the arm where it first touches — sliding about the contact is not
-modelled.
-
-In the explorer the **Use case** folder (its **Goal** dropdown) shows a goal's settings, the pick and its Pareto runners-up (the
-**Solution** dropdown), the arm at the one chosen and a fourth headline number, readiness.
-`--solve --solutions FILE` saves the solutions; `--solutions FILE` alone reloads them (a goal whose
-settings changed is dropped and must be re-solved).
-
-**bam_fb_v2** (the instance this was built for) lives in bam_ws, not here (robot_reach never imports
-bam_ws): `docs/named_poses/rest_explorer/` — the full arm's CAD meshes and 15c masses, the measured
-belt, the fitted J2/C1 comp, the description's named poses — launched with its `rest-explorer`
-script. Its numbers match the 2026-11-20 W1-plumb study on all 11 of its poses within 2e-6 W and 1e-12 mm (test tolerance 0.01 W, 0.1 mm: `rest-explorer test`).
-
-### A ready or rest pose by a weighted sum (`robot_reach.ready`)
-
-The lighter, faster path: sample candidate poses once, measure a few metrics, and let a linear weighted sum
-pick one — re-scored in well under a second whenever the weights or the item height change.
-
-```bash
-uv run --project /home/bam/robot_reach --extra viz python -m robot_reach ready ur5e_belt
-```
-
-```python
-from robot_reach import ready as R
-from robot_reach.examples import ready_example
-
-arm, zone, camera = ready_example()                       # UR5e + 2F-85, a belt, an overhead camera
-table = R.measure(arm, zone, camera, *R.candidates(arm, zone))   # slow, once (save with table.save)
-best = R.pick(table, R.score(table, R.READY, item_height=0.10))  # fast: any weights, any item height
-best.q, best.joint_deg(), best.values
-```
-
-Metrics (each a cost 0 best .. 1 worst): `readiness` (mean s to a hover over every belt point), `reach`
-(mean distance to the item tops), `clearance` (gap over the tallest item), `occlusion` (belt the camera
-loses), `torque` (static gravity torque, from the URDF's masses), `aim` (tool from straight down). Presets
-`R.READY` and `R.REST`. The explorer: weights as sliders, the arm at the pick (or any rank), a heat map on the
-belt, every item labelled with its distance and time, what the camera loses.
-
-## Place any arm over a box workspace: robot placement
-
-`robot_reach.placement` finds where to put an arm's base so it covers the most of a box (width × length × height,
-placed in the world). The base pose is 6 numbers, world -> base (x, y, z, roll, pitch, yaw); each is fixed or free
-within bounds. Coverage = the share of the box's sample points that fall in a grid voxel of the chosen workspace kind
-(reachable ⊃ top down ⊃ hemisphere ⊃ dexterous), judged against the WORLD's straight down even when the base is
-hung or tilted. Ties are broken by your pick: base highest, lowest, or most margin (share of all sampled
-orientations reachable). Pure numpy over a saved reach result; nothing is re-solved.
-
-```bash
-uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m robot_reach placement out/ur5e_urdf --box 0.6,0.4,0.2
-```
-
-```python
-from robot_reach.placement import Param, ReachGrid, WorkBox, optimise
-grid = ReachGrid.from_result(reach.load("out/ur5e_urdf"))
-s = optimise(grid, WorkBox(size=(0.6, 0.4, 0.2), center=(0, 0, 0.1)), kind="top_down", secondary="highest",
-             params={"x": Param.free(-1.2, 1.2), "y": Param.free(-1.2, 1.2), "z": Param.free(0.0, 1.2)})
-s.best.describe(); s.options   # distinct options, best first
-```
-
-The viewer: the box (editable), per base param a slider + search toggle + bounds, **Optimise** with the ranked options
-(click to apply), the workspace kind, the arm's own meshes at the base pose, and **slices** through the box: the normal
-reach map on the plane, a red dot on every box point of that layer the arm does not cover, or **All slices** for
-every gap in 3-D. Limits: nearest-voxel (as fine as the map); top down / hemisphere on a tilted base need a sampled
-approach within 2° of the world's down, else they are judged as dexterous; the only collision notion is a keep-out
-(the base never inside the box + 50 mm).
-
-The planar mounting-height tool below is the 2-D special case for adapters that only produce a `PlaneMap`.
+The point / orientation generators and the two input types (`PositionSet`, `OrientationSet`) live in
+[**robot_geometry_utils**](https://github.com/zacharyyamaoka/robot_reach/tree/main/packages/robot_geometry_utils) (numpy only); robot_reach re-exports
+both types, so `reach.PositionSet` / `reach.OrientationSet` are unchanged.
 
 ## Compare robots: finished analyses side by side
 
 `robot_reach.compare` + its own viewer (`compare_viewer.py`, separate from the single-analysis viewer: the input is
 finished analyses, nothing is recomputed). Every robot spawns at its normal base location (the origin) with a transform
 gizmo on its base; ONE **Workspace** selector switches every robot's level together (reachable / top_down / hemisphere /
-dexterous, judged against the world's down as in the placement view); each robot's level is a see-through **shell** in
+dexterous, judged against the world's down as in robot_placement's view); each robot's level is a see-through **shell** in
 its own colour, traced around its voxels (never a convex hull: on the UR5e's hemisphere a hull over-claims +29 % volume);
 a **section plane** cuts the shells away and draws each robot's outline on it; a draggable **work box** gives a robots ×
 levels table of the % of the box each robot covers from where its base is now.
@@ -440,23 +282,6 @@ Limit, stated in the viewer: robots on different grids (or grids out of phase, o
 are compared by snapping each world point to the robot's nearest voxel, so an outline's edge can move by up to half
 that robot's voxel; the panel gives each robot's measured worst snap (0 = exact). Volumes and shells are exact to each
 robot's own grid. Point sets will remove the snap later.
-
-## Mount a planar arm over a belt: the mounting height
-
-`robot_reach.mounting` picks how high to mount an arm over a conveyor so the whole belt is reachable and far
-from singularities (Zach, 2026-12-01: edge-of-belt picks failed with the five-bar near a singularity). The
-seam is a `PlaneMap`: the arm's cross-belt plane sampled once (reachable or not, plus margin layers in [0, 1],
-0 = singular), written by the arm's own adapter or by `plane_map_from_arm(arm, across, up, hanging=True)`.
-Then, for a belt `width` wide centred at `centre` (default: the middle of the arm's widest reachable run),
-every depth is scored on TCP targets across the belt and up to the item height: coverage, the widest belt
-fully covered, and the worst / mean margin over the reachable targets. Best = most coverage, then the
-largest worst margin. Distance along the belt does not enter.
-
-```bash
-uv run --project /home/bam/robot_reach --extra viz python -m robot_reach mounting --demo
-```
-
-BAM's bam_fb_v2 map comes from bam_ws `docs/robot_mounting_height/bam_fb_v2_map.py` (its own IK and admit rule).
 
 ## Drawing into someone else's scene
 

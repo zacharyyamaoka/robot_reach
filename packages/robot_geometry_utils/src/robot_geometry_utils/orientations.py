@@ -1,7 +1,7 @@
 """Orientation generators: directions on the sphere, rolls about an axis, and masks. Pure numpy.
 
 Directions -> `frames.frames_from_axis(directions, rolls)` -> rotations. Every generator returns plain arrays;
-robot_reach wraps them in its `OrientationSet` (levels need tilt rings), bam grasping in its anchor table.
+`sets.OrientationSet` wraps them (a reach analysis' levels need its top-down / hemisphere masks), bam grasping its anchor table.
 
 | here                     | robot_reach today                         | v1 bam_reach                          | graspnetAPI                    |
 |--------------------------|-------------------------------------------|---------------------------------------|--------------------------------|

@@ -171,3 +171,26 @@ def test_old_keyword_arguments_still_work_with_a_deprecation_warning():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         reach.analyze(arm, reach.ReachConfig(steps_across=6, n_fk=400, joint_cells=7))  # the new call warns nothing
+
+
+def test_the_split_types_come_from_robot_geometry_utils_and_the_add_ons_are_gone():
+    """2026-12-06 split: PositionSet / OrientationSet are robot_geometry_utils' classes, re-exported; the add-on modules
+    left (robot_placement, robot_ready_pose) and importing one names its new home, without robot_reach importing it."""
+    import importlib
+    import sys
+    from pathlib import Path
+
+    import pytest
+    import robot_geometry_utils
+
+    import robot_reach as reach
+
+    assert reach.PositionSet is robot_geometry_utils.PositionSet and reach.OrientationSet is robot_geometry_utils.OrientationSet
+    package = Path(reach.__file__).parent
+    for name, home in (("placement", "robot_placement"), ("mounting", "robot_placement"), ("ready", "robot_ready_pose"),
+                       ("rest", "robot_ready_pose"), ("goals", "robot_ready_pose"), ("pick_viewer", "robot_ready_pose"),
+                       ("camera_view", "robot_ready_pose")):
+        assert not (package / f"{name}.py").exists(), name
+        with pytest.raises(ImportError, match=home):
+            importlib.import_module(f"robot_reach.{name}")
+    assert not any(m.split(".")[0] in ("robot_placement", "robot_ready_pose") for m in sys.modules if m.startswith("robot_"))

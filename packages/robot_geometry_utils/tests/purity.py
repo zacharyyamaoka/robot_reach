@@ -1,9 +1,9 @@
 """The generators' purity contract as a check: an ast walk over a generators package (stdlib only, imports nothing it checks).
 
-    python3 tests/purity.py src/robot_reach/generators
+    python3 tests/purity.py src/robot_geometry_utils
 
 A violation is any of:
-- an import outside ALLOWED (numpy, math, dataclasses, typing, __future__, and the package's own modules),
+- an import outside ALLOWED (numpy, math, re, collections, dataclasses, typing, __future__, and the package's own modules),
 - a call to a name in FORBIDDEN_CALLS (open, print, input, eval, exec, __import__, breakpoint),
 - an attribute in FORBIDDEN_ATTRIBUTES (file and clock access, global random state, in-place writes to files),
 - a `global` / `nonlocal` statement,
@@ -19,7 +19,7 @@ import ast
 import sys
 from pathlib import Path
 
-ALLOWED = {"numpy", "math", "dataclasses", "typing", "__future__"}
+ALLOWED = {"numpy", "math", "re", "collections", "dataclasses", "typing", "__future__"}
 FORBIDDEN_CALLS = {"open", "print", "input", "eval", "exec", "__import__", "breakpoint", "compile"}
 FORBIDDEN_ATTRIBUTES = {"perf_counter", "time", "sleep", "save", "savez", "savez_compressed", "load", "loadtxt", "savetxt",
                         "tofile", "fromfile", "write_text", "read_text", "seed", "random", "rand", "randn", "shuffle"}
@@ -41,9 +41,9 @@ def violations_in(path: Path, package: str) -> list[str]:
             if node.level == 0 and (node.module or "").split(".")[0] not in ALLOWED | {package}:
                 report(node, f"imports from {node.module}")
             elif node.level == 1 and node.module and not (path.parent / f"{node.module.split('.')[0]}.py").exists():
-                report(node, f"imports .{node.module} from outside the generators (it would not come along if lifted out)")
+                report(node, f"imports .{node.module} from outside the package (it would not come along if lifted out)")
             elif node.level >= 2:  # `from ..arm import Arm`: the parent package, which would not come along either
-                report(node, f"imports {'.' * node.level}{node.module or ''} from outside the generators")
+                report(node, f"imports {'.' * node.level}{node.module or ''} from outside the package")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
             report(node, f"calls {node.func.id}()")
         elif isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRIBUTES:

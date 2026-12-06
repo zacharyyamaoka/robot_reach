@@ -1,23 +1,24 @@
-"""`robot_reach.generators`: pure (an ast ruler that can go red), and routing every caller through it changed no
-number (golden values frozen from main @ ec659fe by tests/fixtures/golden/build_golden.py, before the move)."""
+"""`robot_reach.generators` is robot_geometry_utils (moved there 2026-12-06), and routing every caller through it
+changed no number (golden values frozen from main @ ec659fe by tests/fixtures/golden/build_golden.py, before the move).
+
+robot_geometry_utils' own tests hold its purity ruler and the generator rows; this file keeps the rows that go through
+robot_reach (OrientationSet re-export, sampling, fit_grid on real arms, the viewer's helpers). The placement and
+tool-down rows moved with those modules (robot_placement tests/test_agreements.py, robot_ready_pose tests/test_golden.py)."""
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-import purity
+import robot_geometry_utils
 import robot_reach as rr
-from robot_reach import generators, placement, sampling, urdf, viewer
+from robot_reach import generators, sampling, urdf, viewer
 from robot_reach.generators import frames, orientations, points
-from robot_reach.ready import tool_down
 from robot_reach.robots import rr as rr_arm
 from robot_reach.robots import shoulder3, ur5e
 
-PACKAGE = Path(generators.__file__).parent
 GOLDEN = Path(__file__).parent / "fixtures" / "golden" / "generators_golden.npz"
 
 
@@ -27,19 +28,13 @@ def golden():
         return {k: z[k] for k in z.files}
 
 
-def test_generators_are_pure():
-    assert purity.violations(PACKAGE) == []
+def test_robot_reach_generators_is_robot_geometry_utils():
+    """One copy: the shim re-exports the package's modules and both types."""
+    assert generators.frames is robot_geometry_utils.frames and generators.points is robot_geometry_utils.points
+    assert rr.OrientationSet is robot_geometry_utils.OrientationSet and rr.PositionSet is robot_geometry_utils.PositionSet
+    from robot_reach.generators.orientations import tilt_rings  # the submodule path still resolves
 
-
-def test_the_purity_ruler_goes_red(tmp_path):
-    mutant = tmp_path / "generators"
-    shutil.copytree(PACKAGE, mutant)
-    planted = mutant / "points.py"
-    planted.write_text(planted.read_text().replace("import numpy as np\n", "import json\nimport numpy as np\nfrom ..arm import Arm\n", 1).replace(
-        "    pose = np.asarray(pose, float)\n", "    print('posing')\n    points[0] = 0.0\n    pose = np.asarray(pose, float)\n", 1))
-    found = purity.violations(mutant)
-    assert len(found) == 4, found  # json, ..arm, print, a write into an argument
-    assert any("..arm" in line for line in found)
+    assert tilt_rings is robot_geometry_utils.orientations.tilt_rings
 
 
 def test_orientation_sets_are_bit_identical(golden):
@@ -65,19 +60,12 @@ def test_lattices_and_fitted_grids_are_bit_identical(golden):
 
 def test_frames_and_helpers_are_bit_identical(golden):
     assert np.array_equal(sampling._sphere_directions(98), golden["sphere98"])
-    # placement's own copy had drifted from sampling's by 2e-14; it now IS sampling's
-    assert np.allclose(placement._sphere_directions(64), golden["placement_sphere64"], atol=1e-12, rtol=0)
     assert np.array_equal(viewer.box_positions((0.5, 0.1, 0.2), (0.3, 0.2, 0.1), (10.0, -20.0, 35.0), 0.05), golden["box_positions"])
     assert np.array_equal(viewer.box_orientations(viewer.rpy_matrix((10.0, -20.0, 35.0)), 90.0, 30.0, 45.0).R, golden["box_orientations_R"])
     assert np.array_equal(viewer.rpy_matrix((10.0, -20.0, 35.0)), golden["rpy_matrix"])
     assert np.array_equal(urdf.rpy_matrix(*np.deg2rad((10.0, -20.0, 35.0))), golden["rpy_matrix"])  # urdf.py keeps its copy: stdlib + numpy only (test_urdf)
     assert np.array_equal(viewer.matrix_rpy(golden["rpy_matrix"]), golden["matrix_rpy"])
     assert np.array_equal(viewer.wxyz_matrix((0.9, 0.1, -0.3, 0.2)), golden["wxyz_matrix"])
-    assert np.array_equal(placement.rpy_matrices(np.deg2rad([[10.0, -20.0, 35.0], [0, 0, 90]])), golden["rpy_matrices"])
-    assert np.array_equal(placement.WorkBox((0.6, 0.4, 0.2), (0.5, 0.1, 0.1), 0.3).points(0.05), golden["workbox_points"])
-    grid = sampling.Box((0.5, 0.0, 0.1), (0.4, 0.6, 0.0)).grid(0.1)
-    for yaw in (0.0, 90.0, 37.0):
-        assert np.array_equal(tool_down(grid, yaw), golden[f"tool_down_{yaw:g}"]), yaw
 
 
 def test_graspnet_views_are_two_arguments_not_a_copy():
