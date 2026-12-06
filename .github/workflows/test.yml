@@ -22,7 +22,7 @@ jobs:
       - run: .venv/bin/python -m pytest -q
         env:
           MPLBACKEND: Agg
-      - name: robot_geometry_utils (its own suite: purity ruler + golden numbers)
+      - name: "robot_geometry_utils: its own suite (purity ruler + golden numbers)"
         run: .venv/bin/python -m pytest -q packages/robot_geometry_utils/tests
         env:
           MPLBACKEND: Agg
