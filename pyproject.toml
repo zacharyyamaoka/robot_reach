@@ -28,7 +28,8 @@ classifiers = [
 # (codes.FAILURES). Until 0.23 is on PyPI, CI installs robot_msgs from git main.
 # WHY robot-geometry-utils (Zach, 2026-12-06: "Pure numpy things with typed boundaries… the right package name is like
 # robot_geometry_utils"): the point / orientation generators and the PositionSet / OrientationSet types moved there
-# (numpy only, below this package); robot_reach re-exports both types. Not on PyPI yet: CI installs it from git main.
+# (numpy only, below this package; its own package at packages/robot_geometry_utils); robot_reach re-exports both types.
+# Not on PyPI yet: CI installs it from this checkout.
 dependencies = ["numpy>=1.26", "robot-msgs>=0.23.0", "robot-geometry-utils>=0.1.0"]
 
 [project.optional-dependencies]
@@ -48,11 +49,18 @@ dev = ["viser-3d-viewer"]
 
 [tool.uv.sources]
 robot-msgs = { path = "/home/bam/robot_msgs", editable = true }
-robot-geometry-utils = { path = "/home/bam/robot_geometry_utils", editable = true }
+# WHY a path inside this repo (2026-12-06, the dispatcher's route around the visibility block): robot_geometry_utils lives
+# at packages/robot_geometry_utils in this public repo, so a git+ install of robot_reach resolves it too. Without sources:
+# "robot-geometry-utils @ git+https://github.com/zacharyyamaoka/robot_reach@main#subdirectory=packages/robot_geometry_utils".
+robot-geometry-utils = { path = "packages/robot_geometry_utils", editable = true }
 viser-3d-viewer = { path = "/home/bam/viser-3d-viewer", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/robot_reach"]
+
+[tool.hatch.build.targets.sdist]
+# WHY: packages/robot_geometry_utils is its own distribution; robot_reach's sdist ships only robot_reach.
+exclude = ["packages"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -245,7 +245,7 @@ robot based on reach considerations, and then separately we may further optimise
   gates + Pareto + a NamedPose-ready record), the pick IK debugger, the overhead camera's view. `python -m robot_ready_pose`.
 
 The point / orientation generators and the two input types (`PositionSet`, `OrientationSet`) live in
-[**robot_geometry_utils**](https://github.com/zacharyyamaoka/robot_geometry_utils) (numpy only); robot_reach re-exports
+[**robot_geometry_utils**](https://github.com/zacharyyamaoka/robot_reach/tree/main/packages/robot_geometry_utils) (numpy only); robot_reach re-exports
 both types, so `reach.PositionSet` / `reach.OrientationSet` are unchanged.
 
 ## Compare robots: finished analyses side by side

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robot-geometry-utils"
+version = "0.1.0"
+description = "Pure numpy point and orientation generators (lattices, spheres, frames, tilt rings, graspnet views) and the two typed sets they fill: PositionSet and OrientationSet."
+readme = "README.md"
+authors = [{ name = "Zach Yamaoka" }]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["robotics", "geometry", "sampling", "orientations", "numpy"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
+# WHY numpy only (Zach, 2026-12-06: "Pure numpy things with typed boundaries"): every robot_* package can import it,
+# and it can import none of them. tests/test_purity.py enforces it (an ast walk + a fresh-interpreter import check).
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/zacharyyamaoka/robot_reach/tree/main/packages/robot_geometry_utils"
+Repository = "https://github.com/zacharyyamaoka/robot_reach"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/robot_geometry_utils"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
