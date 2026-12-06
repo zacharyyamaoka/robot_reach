@@ -1,0 +1,116 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>UR5e vs bam_fb_v2 reach</title><style>
+:root{--bg:#fff;--fg:#1d2026;--mute:#5d6470;--line:#e3e6ea;--card:#f6f7f9;--ok:#2e8c54}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#16181c;--fg:#e8eaed;--mute:#9aa1ab;--line:#2d3138;--card:#1f2227}}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;max-width:1180px;margin:0 auto;padding:24px 16px}
+h1{font-size:26px;margin:0 0 4px} h2{margin-top:36px;border-top:1px solid var(--line);padding-top:18px}
+.small,figcaption{color:var(--mute);font-size:13px} video,img{max-width:100%;border-radius:8px;border:1px solid var(--line);display:block}
+figure{margin:0} .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0} @media (max-width:760px){.pair{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.scroll{overflow-x:auto} table{border-collapse:collapse;font-size:13px;margin:6px 0} td,th{border-bottom:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:top}
+td.n{font-variant-numeric:tabular-nums} th{font-size:12px}
+.verdict{background:var(--card);border-left:4px solid var(--ok);padding:12px 16px;border-radius:6px} code,pre{background:var(--card);border-radius:4px}
+code{padding:1px 4px} pre{padding:8px 10px;overflow-x:auto;font-size:12.5px;white-space:pre} .missing{padding:40px;background:var(--card);text-align:center}
+.colhead{font-weight:600;margin:4px 0}
+</style></head><body>
+<h1>Reach: UR5e vs BAM five-bar (bam_fb_v2)</h1>
+<p class=small>robot_reach · saved results in <code>/home/bam/robot_reach/out/</code> (nothing recomputed for this page) · 2026-12-06 ·
+built by <code>docs/build_compare_report.py</code></p>
+
+<div class=verdict>
+<p><b>UR5e: a ball ~2 m across, 40 % of it dexterous. bam_fb_v2: a lobe ~6× smaller in volume, where a point works for about 1 in 5 approach/roll combinations — 30 top-down points, no hemisphere, no dexterous.</b></p>
+<ul>
+<li><b>UR5e</b> (closed form, tool0, 132 orientations, 159 mm voxels): 928 reachable points ≈ <b>3.70 m³</b>, out to 1129 mm.
+82 % of it is top-down (straight down at every yaw), 44 % hemisphere, 40 % <b>dexterous</b> (all 132 orientations). Up to 8 IK solutions per pose.</li>
+<li><b>bam_fb_v2</b> (fine, 132 orientations, 66 mm voxels): 2,066 reachable points ≈ <b>0.60 m³</b> (≈ 6× less than the UR5e), mostly below and beside its base.
+Only <b>30 points are top-down</b> (1.5 %; a 9-litre pocket at z -654 … -522 mm), <b>no hemisphere, no dexterous</b> point.
+A reachable point works for 20.8 % of the orientations on average (UR5e 78 %), with at most 2 IK solutions (of 32 tried).</li>
+</ul>
+<p class=small><b>Qualifications.</b> Both maps are judged on the same 132-orientation set (22 approaches × 6 rolls), but on different grids:
+the UR5e's saved 132-orientation run is coarse (13×13×13, 159 mm), bam_fb_v2's is fine (23×20×20, 66 mm), so
+compare volumes and percentages, not point counts. The coarse bam_fb_v2 run (121 mm) gives 0.63 m³ and the fine UR5e URDF run
+(63 mm, 48 orientations) 3.74 m³ — the volumes hold across grids to within ~5 %.
+"Top-down" for bam_fb_v2 means at every one of 6 yaws; its claw is a two-finger grasp, so a pick at the yaw it can is a
+weaker, more useful test (the placement report's "top down, any roll" kind). The UR5e here is the bare flange (tool0); with the
+2F-85 claw (URDF) the shell grows by the claw's length. bam_fb_v2's limits are the pan planner's RepickLimits (joint table, wrist
+stops less margins, wrist self-collision rules), so its map is what the planner will accept, not what the motors could do.</p>
+</div>
+
+<h2>Hero: the real viewer, click a voxel, step its IK solutions</h2>
+<video src="media/reach-compare-2026-12-06/hero.mp4" autoplay muted loop playsinline controls poster="media/reach-compare-2026-12-06/ur5e-2f85-04-clicked.png"></video>
+<figcaption>Recorded headless from <code>python -m robot_reach view out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine</code> with real mouse clicks; each action shown at 1.25× speed, only the waiting between actions cut:
+UR5e + 2F-85 — click a voxel, the arm poses there, Next ▶ steps its IK solutions; then the Arm drop-down switches to bam_fb_v2 (its CAD meshes) and the same.
+<a href="media/reach-compare-2026-12-06/hero.gif">GIF fallback</a> · <a href="media/reach-compare-2026-12-06/session.webm">the whole uncut session</a></figcaption>
+
+<h2>The two workspaces in the viewer</h2>
+<p class=small>Each arm framed by the viewer's Home (it fits each arm's workspace to the screen, so the two are <i>not</i> at the same scale — the same-scale
+picture is the next section). Colour = workspace level (viridis: dark purple reachable → blue top-down → green hemisphere → yellow dexterous).</p>
+<div class=pair><div><div class=colhead>UR5e</div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-01-workspace.png'><img src='media/reach-compare-2026-12-06/ur5e-01-workspace.png' loading=lazy alt='Home view: a ball of voxels; the outer shell is only reachable, the inside top-down / hemisphere / dexterous (the yellow core).'></a><figcaption>Home view: a ball of voxels; the outer shell is only reachable, the inside top-down / hemisphere / dexterous (the yellow core).</figcaption></figure></div>
+<div><div class=colhead>bam_fb_v2</div><figure class=''><a href='media/reach-compare-2026-12-06/fb-01-workspace.png'><img src='media/reach-compare-2026-12-06/fb-01-workspace.png' loading=lazy alt='Home view: one colour — almost every voxel is only reachable. The lobe sits mostly below base_link.'></a><figcaption>Home view: one colour — almost every voxel is only reachable. The lobe sits mostly below base_link.</figcaption></figure></div></div>
+<div class=pair><div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-02-top.png'><img src='media/reach-compare-2026-12-06/ur5e-02-top.png' loading=lazy alt='Top view (ViewCube TOP): a round footprint, ~1.9 m across.'></a><figcaption>Top view (ViewCube TOP): a round footprint, ~1.9 m across.</figcaption></figure></div>
+<div><figure class=''><a href='media/reach-compare-2026-12-06/fb-02-top.png'><img src='media/reach-compare-2026-12-06/fb-02-top.png' loading=lazy alt='Top view: a lobe to one side of the base (J1 pans −90…0°), at the same Home camera rig but a smaller workspace.'></a><figcaption>Top view: a lobe to one side of the base (J1 pans −90…0°), at the same Home camera rig but a smaller workspace.</figcaption></figure></div></div>
+<div class=pair><div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-03-top-topdown-only.png'><img src='media/reach-compare-2026-12-06/ur5e-03-top-topdown-only.png' loading=lazy alt='Top view, legend row “reachable” unticked: what is left is top-down or better — most of the ball.'></a><figcaption>Top view, legend row “reachable” unticked: what is left is top-down or better — most of the ball.</figcaption></figure></div>
+<div><figure class=''><a href='media/reach-compare-2026-12-06/fb-03-top-topdown-only.png'><img src='media/reach-compare-2026-12-06/fb-03-top-topdown-only.png' loading=lazy alt='Top view, “reachable” unticked: the 30 top-down voxels are all that is left.'></a><figcaption>Top view, “reachable” unticked: the 30 top-down voxels are all that is left.</figcaption></figure></div></div>
+
+<h2>Same scale</h2>
+<figure class=''><a href='media/reach-compare-2026-12-06/projection-ur5e-vs-fb.png'><img src='media/reach-compare-2026-12-06/projection-ur5e-vs-fb.png' loading=lazy alt='Every grid point drawn at its highest level, the UR5e (132-orientation run) and bam_fb_v2 (fine) on the same metre axes.'></a><figcaption>Every grid point drawn at its highest level, the UR5e (132-orientation run) and bam_fb_v2 (fine) on the same metre axes.</figcaption></figure>
+<figure class=''><a href='media/reach-compare-2026-12-06/levels.png'><img src='media/reach-compare-2026-12-06/levels.png' loading=lazy alt='Left: volume by highest level for every saved run. Right: the share of each run’s reach at each level, which does not depend on the voxel size.'></a><figcaption>Left: volume by highest level for every saved run. Right: the share of each run’s reach at each level, which does not depend on the voxel size.</figcaption></figure>
+
+<h2>A clicked voxel, arm posed there</h2>
+<div class=pair><div><div class=colhead>UR5e + 2F-85 (URDF meshes)</div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-2f85-04-clicked.png'><img src='media/reach-compare-2026-12-06/ur5e-2f85-04-clicked.png' loading=lazy alt='A click on a voxel: the arm poses at solution 1; the panel names its IK configuration.'></a><figcaption>A click on a voxel: the arm poses at solution 1; the panel names its IK configuration.</figcaption></figure></div>
+<div><div class=colhead>bam_fb_v2</div><figure class=''><a href='media/reach-compare-2026-12-06/fb-04-clicked.png'><img src='media/reach-compare-2026-12-06/fb-04-clicked.png' loading=lazy alt='The same on bam_fb_v2: its CAD meshes, claw at the voxel.'></a><figcaption>The same on bam_fb_v2: its CAD meshes, claw at the voxel.</figcaption></figure></div></div>
+<div class=pair><div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-2f85-06-orbit.png'><img src='media/reach-compare-2026-12-06/ur5e-2f85-06-orbit.png' loading=lazy alt='After Next ▶ ×3 and an orbit: solution 4, another IK configuration for the same point.'></a><figcaption>After Next ▶ ×3 and an orbit: solution 4, another IK configuration for the same point.</figcaption></figure></div>
+<div><figure class=''><a href='media/reach-compare-2026-12-06/fb-06-orbit.png'><img src='media/reach-compare-2026-12-06/fb-06-orbit.png' loading=lazy alt='After Next ▶ ×3 and an orbit: solution 4 of 20 at this point.'></a><figcaption>After Next ▶ ×3 and an orbit: solution 4 of 20 at this point.</figcaption></figure></div></div>
+<div class=pair><div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-04-clicked.png'><img src='media/reach-compare-2026-12-06/ur5e-04-clicked.png' loading=lazy alt='The closed-form UR5e (DH, no meshes): the skeleton at a clicked voxel.'></a><figcaption>The closed-form UR5e (DH, no meshes): the skeleton at a clicked voxel.</figcaption></figure></div>
+<div><figure class=''><a href='media/reach-compare-2026-12-06/ur5e-05-next.png'><img src='media/reach-compare-2026-12-06/ur5e-05-next.png' loading=lazy alt='Closed-form UR5e after Next ▶ ×2: solution 3 of 816 at this dexterous point.'></a><figcaption>Closed-form UR5e after Next ▶ ×2: solution 3 of 816 at this dexterous point.</figcaption></figure></div></div>
+
+<h2>Numbers</h2>
+<p class=small>From each run's <code>result.json</code> summary and <code>reach.reach.npz</code>. Level counts are cumulative (a dexterous point is also hemisphere,
+top-down and reachable); volume = points × voxel³. The comparable pair is the first column and the last one (same 132 orientations); the others are
+there to show how the numbers move with the grid and the orientation set.</p>
+<div class=scroll><table class=nums><tr><th></th><th>UR5e (closed form, tool0)</th><th>UR5e (URDF, fine 63 mm, 48 orient.)</th><th>UR5e + 2F-85 claw (URDF, 48 orient.)</th><th>bam_fb_v2 (coarse 121 mm)</th><th>bam_fb_v2 (fine 66 mm)</th></tr><tr><td>grid</td><td class=n>13×13×13 lattice → 1,420 pts<br>voxel 159 mm</td><td class=n>31×31×31 lattice → 17,009 pts<br>voxel 63 mm</td><td class=n>10×10×10 lattice → 682 pts<br>voxel 238 mm</td><td class=n>13×11×11 lattice → 1,022 pts<br>voxel 121 mm</td><td class=n>23×20×20 lattice → 5,143 pts<br>voxel 66 mm</td></tr><tr><td>orientations per point</td><td class=n>132</td><td class=n>48</td><td class=n>48</td><td class=n>132</td><td class=n>132</td></tr><tr><td>IK branches tried per pose</td><td class=n>8</td><td class=n>8</td><td class=n>8</td><td class=n>32</td><td class=n>32</td></tr><tr><td><b>reachable</b> points (≥ this level)</td><td class=n>928</td><td class=n>14,861</td><td class=n>394</td><td class=n>353</td><td class=n>2,066</td></tr><tr><td><b>top-down</b> points (≥ this level)</td><td class=n>763</td><td class=n>11,903</td><td class=n>235</td><td class=n>3</td><td class=n>30</td></tr><tr><td><b>hemisphere</b> points (≥ this level)</td><td class=n>405</td><td class=n>7,997</td><td class=n>84</td><td class=n>0</td><td class=n>0</td></tr><tr><td><b>dexterous</b> points (≥ this level)</td><td class=n>370</td><td class=n>6,335</td><td class=n>48</td><td class=n>0</td><td class=n>0</td></tr><tr><td>reachable volume</td><td class=n>3.695 m³</td><td class=n>3.745 m³</td><td class=n>5.306 m³</td><td class=n>0.631 m³</td><td class=n>0.599 m³</td></tr><tr><td>top-down volume</td><td class=n>3.038 m³</td><td class=n>2.999 m³</td><td class=n>3.165 m³</td><td class=n>0.005 m³</td><td class=n>0.009 m³</td></tr><tr><td>hemisphere volume</td><td class=n>1.613 m³</td><td class=n>2.015 m³</td><td class=n>1.131 m³</td><td class=n>0.000 m³</td><td class=n>0.000 m³</td></tr><tr><td>dexterous volume</td><td class=n>1.473 m³</td><td class=n>1.596 m³</td><td class=n>0.646 m³</td><td class=n>0.000 m³</td><td class=n>0.000 m³</td></tr><tr><td>top-down, % of reach</td><td class=n>82.2 %</td><td class=n>80.1 %</td><td class=n>59.6 %</td><td class=n>0.8 %</td><td class=n>1.5 %</td></tr><tr><td>hemisphere, % of reach</td><td class=n>43.6 %</td><td class=n>53.8 %</td><td class=n>21.3 %</td><td class=n>0.0 %</td><td class=n>0.0 %</td></tr><tr><td>dexterous, % of reach</td><td class=n>39.9 %</td><td class=n>42.6 %</td><td class=n>12.2 %</td><td class=n>0.0 %</td><td class=n>0.0 %</td></tr><tr><td>orientations that work at a reachable point (mean)</td><td class=n>77.6 %</td><td class=n>77.9 %</td><td class=n>56.0 %</td><td class=n>20.2 %</td><td class=n>20.8 %</td></tr><tr><td>IK solutions per working pose (mean / max)</td><td class=n>6.42 / 8</td><td class=n>4.31 / 8</td><td class=n>4.30 / 8</td><td class=n>1.19 / 2</td><td class=n>1.18 / 2</td></tr><tr><td>farthest reachable point from the base origin</td><td class=n>1129 mm</td><td class=n>1125 mm</td><td class=n>1220 mm</td><td class=n>886 mm</td><td class=n>892 mm</td></tr><tr><td>reachable box (base frame), mm</td><td class=n>x -957 … +945<br>y -942 … +960<br>z -785 … +1117</td><td class=n>x -937 … +958<br>y -929 … +903<br>z -785 … +1109</td><td class=n>x -833 … +1070<br>y -1066 … +1075<br>z -902 … +1002</td><td class=n>x -879 … +334<br>y -467 … +504<br>z -643 … +327</td><td class=n>x -879 … +378<br>y -478 … +581<br>z -721 … +338</td></tr><tr><td>top-down points' height z, mm</td><td class=n>-627 … +800</td><td class=n>-722 … +857</td><td class=n>-902 … +526</td><td class=n>-643 … -522</td><td class=n>-654 … -522</td></tr><tr><td>IK targets → working solutions</td><td class=n>187,440 → 610,440</td><td class=n>816,432 → 2,397,896</td><td class=n>32,736 → 45,486</td><td class=n>134,904 → 11,153</td><td class=n>678,876 → 66,884</td></tr><tr><td>every IK branch's code</td><td class=n>no solution 59.1 %<br>ok 40.7 %<br>singular 0.1 %</td><td class=n>ok 90.2 %<br>no solution 9.8 %<br>singular 0.1 %</td><td class=n>ok 67.2 %<br>no solution 32.7 %<br>singular 0.0 %</td><td class=n>no solution 96.6 %<br>joint limit 2.9 %<br>ok 0.3 %<br>self collision 0.3 %<br>singular 0.0 %</td><td class=n>no solution 95.9 %<br>joint limit 3.4 %<br>ok 0.3 %<br>self collision 0.3 %<br>singular 0.0 %</td></tr><tr><td>FK samples OK</td><td class=n>89 % of 20,000</td><td class=n>89 % of 8,000</td><td class=n>89 % of 20,000</td><td class=n>19 % of 100,000</td><td class=n>19 % of 100,000</td></tr><tr><td>joint maps</td><td class=n>shoulder_lift × elbow slice: 91 % OK<br>shoulder_lift × elbow sweep: 82 % OK</td><td class=n>shoulder_lift_joint × elbow_joint slice: 0 % OK<br>shoulder_lift_joint × elbow_joint sweep: 80 % OK</td><td class=n>shoulder_lift_joint × elbow_joint slice: 0 % OK<br>shoulder_lift_joint × elbow_joint sweep: 82 % OK</td><td class=n>J2 × C1 slice: 23 % OK<br>J2 × C1 sweep: 18 % OK</td><td class=n>J2 × C1 slice: 23 % OK<br>J2 × C1 sweep: 18 % OK</td></tr><tr><td>time: FK cloud / reach map / joint maps</td><td class=n>2 s / 232 s / 29 s</td><td class=n>0 s / 574 s / 2 s</td><td class=n>2 s / 129 s / 22 s</td><td class=n>1 s / 115 s / 1 s</td><td class=n>1 s / 891 s / 1 s</td></tr></table></div>
+
+<h2>Joint maps</h2>
+<p class=small>The 2-joint picture of each arm's shoulder pair: <b>slice</b> = the other joints at home, <b>sweep</b> = each cell over 48 postures of the others.
+bam_fb_v2's pair is the five-bar (J2, C1): about 23 % of its square works — the rest is
+outside the planner's joint table or a linkage that cannot close. The UR5e's (shoulder_lift, elbow) is 91 % OK; its failures are only singular rows.</p>
+<div class=grid><figure class=''><a href='media/reach-compare-2026-12-06/figures/ur5e/joint_ranges.png'><img src='media/reach-compare-2026-12-06/figures/ur5e/joint_ranges.png' loading=lazy alt='ur5e: joint ranges'></a><figcaption>ur5e: joint ranges</figcaption></figure><figure class=''><a href='media/reach-compare-2026-12-06/figures/ur5e/shoulder_lift_j2_x_elbow_j3_slice.png'><img src='media/reach-compare-2026-12-06/figures/ur5e/shoulder_lift_j2_x_elbow_j3_slice.png' loading=lazy alt='ur5e: shoulder lift j2 x elbow j3 slice'></a><figcaption>ur5e: shoulder lift j2 x elbow j3 slice</figcaption></figure><figure class=''><a href='media/reach-compare-2026-12-06/figures/ur5e/shoulder_lift_j2_x_elbow_j3_sweep.png'><img src='media/reach-compare-2026-12-06/figures/ur5e/shoulder_lift_j2_x_elbow_j3_sweep.png' loading=lazy alt='ur5e: shoulder lift j2 x elbow j3 sweep'></a><figcaption>ur5e: shoulder lift j2 x elbow j3 sweep</figcaption></figure><figure class=''><a href='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/j2_j2_x_c1_j3_slice.png'><img src='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/j2_j2_x_c1_j3_slice.png' loading=lazy alt='bam_fb_v2_fine: j2 j2 x c1 j3 slice'></a><figcaption>bam_fb_v2_fine: j2 j2 x c1 j3 slice</figcaption></figure><figure class=''><a href='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/j2_j2_x_c1_j3_sweep.png'><img src='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/j2_j2_x_c1_j3_sweep.png' loading=lazy alt='bam_fb_v2_fine: j2 j2 x c1 j3 sweep'></a><figcaption>bam_fb_v2_fine: j2 j2 x c1 j3 sweep</figcaption></figure><figure class=''><a href='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/joint_ranges.png'><img src='media/reach-compare-2026-12-06/figures/bam_fb_v2_fine/joint_ranges.png' loading=lazy alt='bam_fb_v2_fine: joint ranges'></a><figcaption>bam_fb_v2_fine: joint ranges</figcaption></figure></div>
+
+<h2>Open it yourself</h2>
+<p class=small>UR5e (closed form)</p><pre>uv run --project /home/bam/robot_reach --extra viz python -m robot_reach view /home/bam/robot_reach/out/ur5e</pre><p class=small>UR5e + 2F-85 (URDF meshes)</p><pre>uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m robot_reach view /home/bam/robot_reach/out/ur5e_2f85_urdf</pre><p class=small>bam_fb_v2 (fine)</p><pre>uv run --project /home/bam/robot_reach --extra viz python -m robot_reach view /home/bam/robot_reach/out/bam_fb_v2_fine</pre><p class=small>All three in one viewer (Arm drop-down)</p><pre>uv run --project /home/bam/robot_reach --extra viz --with pycollada python -m robot_reach view /home/bam/robot_reach/out/ur5e /home/bam/robot_reach/out/ur5e_2f85_urdf /home/bam/robot_reach/out/bam_fb_v2_fine</pre>
+<p class=small>Click a voxel, then Next ▶ / ◀ Prev steps its IK solutions; Colour by, the legend rows and Cut change what you see.</p>
+
+<h2>How the media were made</h2>
+<pre>viewer pid 1815655: out/ur5e out/ur5e_2f85_urdf out/bam_fb_v2_fine
+shot ur5e-01-workspace
+shot ur5e-02-top
+shot ur5e-03-top-topdown-only
+voxel click at (+0,+0) -&gt; solution 1 / 816 (1.6 s)
+shot ur5e-04-clicked
+Next ▶ -&gt; 2 / 816 (1.1 s)
+Next ▶ -&gt; 3 / 816 (1.3 s)
+shot ur5e-05-next
+Next ▶ -&gt; 4 / 816 (1.0 s)
+shot ur5e-06-orbit
+voxel click at (+0,+0) -&gt; solution 1 / 231 (1.3 s)
+shot ur5e-2f85-04-clicked
+Next ▶ -&gt; 2 / 231 (1.3 s)
+Next ▶ -&gt; 3 / 231 (1.0 s)
+shot ur5e-2f85-05-next
+Next ▶ -&gt; 4 / 231 (1.3 s)
+shot ur5e-2f85-06-orbit
+shot fb-01-workspace
+shot fb-02-top
+shot fb-03-top-topdown-only
+voxel click at (+0,+0) -&gt; solution 1 / 20 (2.6 s)
+shot fb-04-clicked
+Next ▶ -&gt; 2 / 20 (5.7 s)
+Next ▶ -&gt; 3 / 20 (5.5 s)
+shot fb-05-next
+Next ▶ -&gt; 4 / 20 (4.2 s)
+shot fb-06-orbit
+hero clips: switch arm 41.6-44.5, click a voxel 44.1-46.3, zoom 47.2-49.5, Next ▶ 49.7-51.4, Next ▶ 51.0-52.5, switch arm 78.9-81.8, click a voxel 91.4-93.7, zoom 103.6-105.9, Next ▶ 117.6-119.9, Next ▶ 123.7-126.0
+browser errors: [&#x27;console: Failed to load resource: net::ERR_FILE_NOT_FOUND&#x27;]
+viewer stopped (rc 0)
+</pre>
+</body></html>
