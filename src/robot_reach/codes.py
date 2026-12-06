@@ -10,6 +10,14 @@ anything about collision. it just knows kinda like success or failure and then f
 Your IK returns ``SELF_COLLISION`` / ``ENVIRONMENT_COLLISION`` (or plain ``COLLISION``) for a branch,
 your FK returns them per posture (``fk(q) -> (T, code)``); the library only enumerates and colours
 the reasons it is handed. See `COLLISIONS`.
+
+**The vocabulary is robot_msgs'** (Zach, 2026-12-06: "use the standard set of enum types, defined in robot_msgs —
+don't hand-roll"). Every failure code IS one `robot_msgs.manipulation.IKFailure` member (`FAILURES`, a 1:1 table,
+tests/test_contract.py proves it both ways) and answers to that name too: `Code.UNREACHABLE is Code.NO_SOLUTION`,
+`Code.NO_SOLUTION.failure is IKFailure.UNREACHABLE`. `Code` itself stays an int: it is the int8 a reach map stores
+per (position, orientation, IK solution), unchanged since reach_map.v1, so every saved file still reads. Three values
+are not failures and have no robot_msgs member (`NOT_FAILURES`): `OK`, `PAD` (an unused or duplicate solution slot) and
+`EXCLUDED` (a filtered-out IK configuration, in memory only).
 """
 
 from __future__ import annotations
@@ -17,6 +25,7 @@ from __future__ import annotations
 from enum import IntEnum
 
 import numpy as np
+from robot_msgs.manipulation import IKFailure
 
 
 class Code(IntEnum):
@@ -35,6 +44,76 @@ class Code(IntEnum):
     SELF_COLLISION = 8  # two links of the arm touch
     ENVIRONMENT_COLLISION = 9  # the arm touches the world (a table, a wall, the optional floor plane)
     EXCLUDED = 10  # a working solution of an IK configuration the viewer's filter excludes (never stored)
+
+    # robot_msgs' names for the same ints (aliases: `Code.UNREACHABLE is Code.NO_SOLUTION`). The robot_reach names stay
+    # canonical (`.name`) because summaries, code counts and saved JSON are keyed by them.
+    UNREACHABLE = 1
+    JOINT_LIMITS = 2
+    NEAR_SINGULARITY = 3
+    TORQUE_LIMITS = 5
+    LINKAGE_NON_CLOSURE = 7
+    SCENE_COLLISION = 9
+
+    @property
+    def failure(self) -> IKFailure | None:
+        """The robot_msgs `IKFailure` this code is; None for `OK`, `PAD` and `EXCLUDED` (not failures)."""
+        return FAILURES.get(self)
+
+    @classmethod
+    def from_failure(cls, failure) -> Code:
+        """The code for a robot_msgs `IKFailure` (or its string value)."""
+        failure = IKFailure(failure)
+        for code, member in FAILURES.items():
+            if member is failure:
+                return code
+        raise ValueError(f"no robot_reach code for IKFailure.{failure.name}: robot_reach never reports it "
+                         f"(it reports {sorted(m.value for m in FAILURES.values())})")
+
+    @classmethod
+    def parse(cls, value) -> Code:
+        """Any spelling a saved file or a caller may hold: the int, a robot_reach name (`NO_SOLUTION`), a robot_msgs
+        name (`UNREACHABLE`) or an `IKFailure` value (`unreachable`)."""
+        if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+            return cls(int(value))
+        text = str(value)
+        if text in cls.__members__:
+            return cls.__members__[text]
+        try:
+            return cls.from_failure(text)
+        except ValueError:
+            raise ValueError(f"not a robot_reach code: {value!r}") from None
+
+
+# Every failure code -> the robot_msgs IKFailure it is. 1:1 (tests/test_contract.py).
+FAILURES: dict[Code, IKFailure] = {
+    Code.NO_SOLUTION: IKFailure.UNREACHABLE,
+    Code.JOINT_LIMIT: IKFailure.JOINT_LIMITS,
+    Code.SINGULAR: IKFailure.NEAR_SINGULARITY,
+    Code.COLLISION: IKFailure.COLLISION,
+    Code.TORQUE_LIMIT: IKFailure.TORQUE_LIMITS,
+    Code.FK_MISMATCH: IKFailure.FK_MISMATCH,
+    Code.FK_FAIL: IKFailure.LINKAGE_NON_CLOSURE,
+    Code.SELF_COLLISION: IKFailure.SELF_COLLISION,
+    Code.ENVIRONMENT_COLLISION: IKFailure.SCENE_COLLISION,
+}
+NOT_FAILURES: tuple[Code, ...] = (Code.PAD, Code.OK, Code.EXCLUDED)
+
+
+def code_table() -> dict[str, int]:
+    """{name: int} of every canonical code: what a saved reach map records, so a later reader can remap its ints."""
+    return {code.name: int(code) for code in Code}
+
+
+def remap(code: np.ndarray, saved_table: dict[str, int] | None) -> np.ndarray:
+    """Codes saved under `saved_table` ({name: int}) as today's ints. None (files before the table was recorded:
+    reach_map v1/v2) means today's table, which has not changed since v1. An unknown saved name raises."""
+    if not saved_table or all(Code.parse(name) == value for name, value in saved_table.items()):
+        return code
+    lookup = {int(value): int(Code.parse(name)) for name, value in saved_table.items()}
+    out = np.array(code, copy=True)
+    for old, new in lookup.items():
+        out[code == old] = new
+    return out
 
 
 # Every collision reason: `COLLISION` (unspecified), self and environment.

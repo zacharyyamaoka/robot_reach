@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .robots import five_bar, pendulum, rr, shoulder3, ur5e
+from .config import ReachConfig
 
 GALLERY = Path("/home/bam/robotdescription-website/gallery/data")
 UR5E_URDF = Path(os.environ.get("ROBOT_REACH_UR5E_URDF", GALLERY / "ur5e/robot.urdf"))
@@ -37,15 +38,15 @@ UR_STEPS_ACROSS = 12  # the 6-DOF arms' grid: 12 steps across the reach (analyze
 URDF_STEPS_ACROSS = 9  # the numeric-IK URDF arms: ~0.4 ms per target x 8 seeds, so coarser still
 JOINT_CELLS = 61  # the 6-DOF arms' sweep picture: 61 x 61 cells x 48 postures (analyze's default is 91)
 
-# name -> (arm factory, analyze() keyword arguments)
+# name -> (arm factory, the ReachConfig analyze() runs it with)
 # WHY no floor on the UR5e (Zach, 2026-11-23: "Please remove the floor from UR ... the arm should just be in
 # free space as you never know how it will actually be mounted"); the toy arms keep theirs to show the code.
 EXAMPLES: dict[str, tuple] = {
-    "pendulum": (pendulum, {}),
-    "rr": (rr, {"floor_z": -0.15}),
-    "five_bar": (five_bar, {}),
-    "shoulder3": (shoulder3, {"floor_z": 0.0}),
-    "ur5e": (ur5e, {"steps_across": UR_STEPS_ACROSS, "joint_cells": JOINT_CELLS}),
+    "pendulum": (pendulum, ReachConfig()),
+    "rr": (rr, ReachConfig(floor_z=-0.15)),
+    "five_bar": (five_bar, ReachConfig()),
+    "shoulder3": (shoulder3, ReachConfig(floor_z=0.0)),
+    "ur5e": (ur5e, ReachConfig(steps_across=UR_STEPS_ACROSS, joint_cells=JOINT_CELLS)),
 }
 
 
@@ -106,8 +107,8 @@ def analyze_urdf_example(urdf: Path, tip: str, name: str):
     """One URDF example through `analyze_chains` (quick sampling, numeric IK), meshes on, no floor."""
     from .urdf import analyze_chains
 
-    (result,) = analyze_chains(urdf, [tip], arm_kw={"meshes": True, "name": name}, steps_across=URDF_STEPS_ACROSS,
-                             joint_cells=JOINT_CELLS).values()
+    (result,) = analyze_chains(urdf, [tip], arm_kw={"meshes": True, "name": name},
+                               config=ReachConfig(steps_across=URDF_STEPS_ACROSS, joint_cells=JOINT_CELLS)).values()
     return result
 
 

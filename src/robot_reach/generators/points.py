@@ -152,12 +152,12 @@ def fit_shapes(points, pad: float) -> dict[str, Shape]:
     return out
 
 
-def fit_lattice(points, step: float, pad: float | None = None, shapes=SHAPES) -> tuple[np.ndarray, Shape, dict[str, int]]:
+def fit_lattice(points, step, pad: float | None = None, shapes=SHAPES) -> tuple[np.ndarray, Shape, dict[str, int]]:
     """The bounding-box lattice of `points`, kept inside the candidate shape with the fewest lattice points that
     still holds every point, padded by one step. Returns (positions (P, 3), the shape used, {shape: count}).
     `sampling.fit_grid` is this plus robot_reach's `GridShape` (golden numbers: tests/test_generators.py)."""
     points = np.asarray(points, float).reshape(-1, 3)
-    pad = float(step) if pad is None else float(pad)
+    pad = float(np.max(step)) if pad is None else float(pad)  # per-axis steps pad by the largest
     center, size = bounding_box(points)
     lattice = box_lattice(size, step, center)
     fits = fit_shapes(points, pad)

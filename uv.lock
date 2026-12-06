@@ -1106,7 +1106,7 @@ wheels = [
 
 [[package]]
 name = "robot-msgs"
-version = "0.3.0"
+version = "0.23.0"
 source = { editable = "/home/bam/robot_msgs" }
 dependencies = [
     { name = "dataclass-values" },
@@ -1122,6 +1122,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'test'", specifier = ">=3.8" },
     { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "opencv-python-headless", marker = "extra == 'test'", specifier = ">=4.8" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "rerun-sdk", marker = "extra == 'rerun'", specifier = "==0.40.0" },
     { name = "rerun-sdk", marker = "extra == 'test'", specifier = "==0.40.0" },
@@ -1152,11 +1153,15 @@ test = [
     { name = "matplotlib" },
     { name = "pytest" },
     { name = "viser" },
-    { name = "viser-3d-viewer" },
 ]
 viz = [
     { name = "matplotlib" },
+    { name = "trimesh" },
     { name = "viser" },
+]
+
+[package.dev-dependencies]
+dev = [
     { name = "viser-3d-viewer" },
 ]
 
@@ -1168,12 +1173,14 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "robot-msgs", editable = "/home/bam/robot_msgs" },
+    { name = "trimesh", marker = "extra == 'viz'" },
     { name = "viser", marker = "extra == 'test'", specifier = "==1.1.1" },
     { name = "viser", marker = "extra == 'viz'", specifier = "==1.1.1" },
-    { name = "viser-3d-viewer", marker = "extra == 'test'", editable = "/home/bam/viser-3d-viewer" },
-    { name = "viser-3d-viewer", marker = "extra == 'viz'", editable = "/home/bam/viser-3d-viewer" },
 ]
 provides-extras = ["plot", "viz", "test"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "viser-3d-viewer", editable = "/home/bam/viser-3d-viewer" }]
 
 [[package]]
 name = "tqdm"

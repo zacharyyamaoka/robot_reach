@@ -89,12 +89,17 @@ class ReachVoxels:
     oriented: bool = True
     approach_tol_deg: float = 2.0
     _cache: dict = field(default_factory=dict, repr=False)
+    # (3,) lattice spacing per axis (ReachConfig.step is per axis since 2026-12-06); None = `step` on every axis.
+    # `step` stays the smallest axis's: the shared world lattice and every label read it.
+    step_xyz: np.ndarray | None = None
 
     def __post_init__(self):
+        xyz = np.broadcast_to(np.asarray(self.step if self.step_xyz is None else self.step_xyz, float), (3,)).copy()
+        object.__setattr__(self, "step_xyz", xyz)
         pos = np.asarray(self.positions, float)
         origin = pos.min(0) if len(pos) else np.zeros(3)
-        ijk = np.rint((pos - origin) / self.step).astype(np.int64)
-        err = np.abs(pos - (origin + ijk * self.step)).max() if len(pos) else 0.0
+        ijk = np.rint((pos - origin) / xyz).astype(np.int64)
+        err = np.abs(pos - (origin + ijk * xyz)).max() if len(pos) else 0.0
         if err > 1e-3 * self.step:
             raise ValueError(f"{self.name}: grid points are not on a lattice of step {self.step:.4f} m (off by {err:.2e} m)")
         shape = ijk.max(0) + 1 if len(pos) else np.ones(3, np.int64)
@@ -112,20 +117,23 @@ class ReachVoxels:
         label = name or result.arm_info.get("name", "robot")
         if m is None:
             raise ValueError(f"{label}: no reach map (a curve workspace): nothing to compare")
-        step = (result.config or {}).get("step")
+        config = result.config or {}
+        step = config.get("step")
         if not step:
             from .overlay import infer_step
 
             step = infer_step(m.positions)
+        xyz = (config.get("settings") or {}).get("step_xyz_m")  # result.v4: the per-axis voxel step
         oriented = m.task != "position"
-        return cls(label, np.asarray(m.positions, float), float(step), np.asarray(m.valid_mask, bool),
-                   np.asarray(m.orientations.R, float)[:, :, 2] if oriented else np.zeros((m.n_orientations, 3)), oriented)
+        return cls(label, np.asarray(m.positions, float), float(np.min(xyz) if xyz else step), np.asarray(m.valid_mask, bool),
+                   np.asarray(m.orientations.R, float)[:, :, 2] if oriented else np.zeros((m.n_orientations, 3)), oriented,
+                   step_xyz=None if xyz is None else np.asarray(xyz, float))
 
     # ------------------------------------------------------------------ lookups
     def lookup(self, points_base: np.ndarray) -> np.ndarray:
         """(...) index of the voxel each base-frame point falls in (nearest lattice point), -1 outside the lattice."""
         p = np.asarray(points_base, float)
-        ijk = np.rint((p - self.origin) / self.step).astype(np.int64)
+        ijk = np.rint((p - self.origin) / self.step_xyz).astype(np.int64)
         shape = np.asarray(self.index.shape)
         inside = np.all((ijk >= 0) & (ijk < shape), axis=-1)
         ijk = np.where(inside[..., None], ijk, 0)
@@ -136,11 +144,11 @@ class ReachVoxels:
         """Worst distance (m, per axis) between these base-frame points and the voxel centres they snap to, over the
         points inside the lattice: 0 = they sit on its voxel centres (exact)."""
         p = np.asarray(points_base, float).reshape(-1, 3)
-        ijk = np.rint((p - self.origin) / self.step)
+        ijk = np.rint((p - self.origin) / self.step_xyz)
         inside = np.all((ijk >= 0) & (ijk < np.asarray(self.index.shape)), axis=-1)
         if not inside.any():
             return 0.0
-        return float(np.abs(p[inside] - (self.origin + ijk[inside] * self.step)).max())
+        return float(np.abs(p[inside] - (self.origin + ijk[inside] * self.step_xyz)).max())
 
     def _approach_angles(self, approach_base) -> np.ndarray:
         a = np.asarray(approach_base, float)
@@ -185,7 +193,7 @@ class ReachVoxels:
 
     def volume_m3(self, level: str, approach_base=WORLD_DOWN) -> float:
         """The level's volume counted on the robot's own lattice (no resampling): voxels x step^3."""
-        return float(self.mask(level, approach_base).sum()) * self.step ** 3
+        return float(self.mask(level, approach_base).sum()) * float(np.prod(self.step_xyz))
 
     @property
     def reach_radius(self) -> float:
@@ -208,7 +216,7 @@ def covered_mask(robot: ReachVoxels, world_points: np.ndarray, pose, level: str 
 
 
 # ============================================================================================ surfaces
-def voxel_surface(occupancy: np.ndarray, origin, step: float, smooth: int = 0) -> tuple[np.ndarray, np.ndarray]:
+def voxel_surface(occupancy: np.ndarray, origin, step, smooth: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """The closed surface around a voxel set: every face between an occupied and an empty voxel (each voxel a cube of
     side `step` centred on its lattice point), outward-wound, shared corners merged. Returns (vertices (V, 3),
     triangles (F, 3) uint32); empty arrays when nothing is occupied.
@@ -245,7 +253,7 @@ def voxel_surface(occupancy: np.ndarray, origin, step: float, smooth: int = 0) -
     keys = np.ravel_multi_index(quads.reshape(-1, 3).T, tuple(int(v) for v in n))
     uniq, inv = np.unique(keys, return_inverse=True)
     verts = np.stack(np.unravel_index(uniq, tuple(int(v) for v in n)), -1).astype(float)
-    verts = np.asarray(origin, float) + (verts - 1.5) * float(step)
+    verts = np.asarray(origin, float) + (verts - 1.5) * np.broadcast_to(np.asarray(step, float), (3,))  # one step or per axis
     q = inv.reshape(-1, 4)
     tris = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]).astype(np.uint32)
     if smooth > 0:
@@ -365,7 +373,7 @@ class Comparison:
     def shell(self, name: str, level: str | None = None, smooth: int = 0) -> tuple[np.ndarray, np.ndarray]:
         """The level's surface around this robot's voxels, in its BASE frame (`voxel_surface`)."""
         r = self.robots[name]
-        return voxel_surface(r.occupancy(level or self.level, self.approach_base(name)), r.origin, r.step, smooth)
+        return voxel_surface(r.occupancy(level or self.level, self.approach_base(name)), r.origin, r.step_xyz, smooth)
 
     def world_points(self, name: str, level: str | None = "reachable") -> np.ndarray:
         r = self.robots[name]

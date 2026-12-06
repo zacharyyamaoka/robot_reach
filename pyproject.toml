@@ -24,8 +24,9 @@ classifiers = [
 # WHY numpy + robot_msgs only (Zach's dependency-free runtime cores; robot_msgs is the shared
 # vocabulary every new package depends on): the analysis must import with nothing heavier.
 # The viewer and the plots are extras.
-# robot-msgs 0.3.1: NamedPose.description (goals.py, rest.py).
-dependencies = ["numpy>=1.26", "robot-msgs>=0.3.2"]
+# robot-msgs 0.3.1: NamedPose.description (goals.py, rest.py). 0.23.0: IKFailure TORQUE_LIMITS / COLLISION / FK_MISMATCH,
+# the members robot_reach's Code aliases 1:1 (codes.FAILURES). Until 0.23 is on PyPI, CI installs robot_msgs from git main.
+dependencies = ["numpy>=1.26", "robot-msgs>=0.23.0"]
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.8"]

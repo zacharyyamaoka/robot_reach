@@ -8,21 +8,28 @@
     reach.load("out/ur5e").display()   # view it in viser, any time later
     reach.load("out/ur5e").workspace().dexterous.sample(3, rng)   # checked poses downstream
 
-    from robot_reach import points     # named point sets: generators -> PointSet -> one analysis
-    result = reach.analyze(ur5e(), points=[points.lattice("belt", belt, step=0.025), points.pose("pick/01", T)])
-    result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("bin", xyz))
+    config = reach.ReachConfig(step=0.05, orientation=reach.OrientationConfig(tilt_step_deg=30))   # how to compute
+    result = reach.analyze(ur5e(), config)                               # recorded: result.reach_config
+
+    from robot_reach import points     # named position sets x ONE orientation set: every orientation at every position
+    result = reach.analyze(ur5e(), positions=[points.lattice("belt", belt, step=0.025), points.point("bin", xyz)],
+                           orientations=reach.OrientationSet.sample(down=(0, 0, -1)))
+    result.points["belt"].levels(); result.workspace("belt"); result.with_points(points.point("drop", xyz))
 
     reach.compare(["out/ur3e", "out/ur5e", "out/ur10e"]).display()   # finished analyses side by side (compare_viewer)
 """
 
-from . import generators, points
+import warnings as _warnings
+
+from . import generators, points, schema
 from .compare import Comparison, compare
 from .analyze import ReachResult, analyze, load
 from .arm import Arm, ArmMesh
 from .codes import CODE_COLORS, CODE_LABELS, LEVEL_NAMES, Code
+from .config import OrientationConfig, ReachConfig
 from .joint_space import JointMap, JointRanges, joint_map, joint_ranges
 from .orientations import OrientationSet
-from .points import PointSet
+from .points import PositionSet
 from .reach import ReachMap, checked_inverse, reach_map
 from .sampling import Box, Cylinder, FKCloud, fk_cloud
 from .workspace import NearestPose, PoseSampler, PoseSamples, ReachableWorkspace, Regions, WorkspaceRegion
@@ -45,8 +52,10 @@ __all__ = [
     "JointMap",
     "JointRanges",
     "LEVEL_NAMES",
+    "OrientationConfig",
     "OrientationSet",
-    "PointSet",
+    "PositionSet",
+    "ReachConfig",
     "ReachMap",
     "fk_cloud",
     "joint_map",
@@ -57,7 +66,16 @@ __all__ = [
     "Comparison",
     "compare",
     "points",
+    "schema",
     "ReachResult",
     "analyze",
     "load",
 ]
+
+
+def __getattr__(name: str):
+    if name == "PointSet":  # renamed 2026-12-06; the alias goes after one release
+        _warnings.warn("robot_reach.PointSet is now robot_reach.PositionSet (2026-12-06); the alias goes after one release",
+                       DeprecationWarning, stacklevel=2)
+        return PositionSet
+    raise AttributeError(f"module 'robot_reach' has no attribute {name!r}")

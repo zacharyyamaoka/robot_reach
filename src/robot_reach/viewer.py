@@ -744,7 +744,17 @@ class ReachViewer:
         st.update({"step_m": step, "grid_shape": shape.kind, "grid_shape_auto": v["shape"].startswith("auto"),
                    "grid_shape_text": shape.describe(), "grid_shape_points": counts, "lattice": lattice, "grid_points": len(positions),
                    "orientation": None if O is None else O.resolution()})
+        st["step_xyz_m"] = [step] * 3
         cfg.update({"step": step, "settings": st, "grid_shape": shape.to_json(), "orientations": rm.n_orientations})
+        # the card's values as the result's ReachConfig, so a save records how this map was computed
+        from .config import OrientationConfig, ReachConfig
+
+        recorded = (self.result.reach_config or ReachConfig()).replace(
+            step=step, grid_shape="auto" if v["shape"].startswith("auto") else shape.kind)
+        if O is not None:
+            recorded = recorded.replace(orientation=OrientationConfig(down=tuple(float(x) for x in O.down), tilt_step_deg=v["tilt"],
+                                                                      roll_step_deg=v["roll"], max_tilt_deg=v["max_tilt"]))
+        self.result.reach_config = recorded
         self.result.reach = rm
         self.result.ranges = joint_ranges(self.arm, rm)
         self.reach = rm

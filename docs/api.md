@@ -7,7 +7,8 @@ The result is plain arrays on disk; the viser viewer shows it and recomputes on 
 backend; anything downstream reads the same arrays.
 
 This page describes the API **as it is on `main`** (2026-12-06: named point sets, `robot_reach.generators`, the
-"not tested" level and `checked_inverse` landed). The worked example runs every call
+"not tested" level and `checked_inverse` landed; then the core contract: `ReachConfig`, `PositionSet` x ONE
+`OrientationSet` with its down direction, failure codes from robot_msgs, one schema convention). The worked example runs every call
 below: [`notebooks/reach_worked_example.py`](../notebooks/reach_worked_example.py) (executed copy:
 `reach_worked_example.ipynb`). What a typed downstream API could look like next is in
 `docs/proposals/` and section G of `reports/reach-proposals-2026-11-23.html`; those are proposals, not code.
@@ -15,7 +16,7 @@ below: [`notebooks/reach_worked_example.py`](../notebooks/reach_worked_example.p
 ```text
  RobotDescription ─to_urdf_string()─┐
  URDF file / XML ───────────────────┼─> arm_from_urdf ─┐
- your fk(q), ik(T) ─────────────────┴──────────────────┴─> Arm ──> analyze() ──> ReachResult ──save()──> folder
+ your fk(q), ik(T) ─────────────────┴──────────────────┴─> Arm ──> analyze(arm, ReachConfig) ──> ReachResult ──save()──> folder
                                                                                     │                     │
                                                          display() (viser) <────────┤        load() <─────┘
                                                          add_reach_map(server) <────┤
@@ -95,8 +96,28 @@ you have a closed form; it is several times faster.
 ## 2. Compute: `analyze()`
 
 ```python
-result = reach.analyze(arm)                   # step=, steps_across=, grid_shape=, box=, orientations=, n_fk=, joint_axes=, singular_tol=, seed=, floor_z=
+result = reach.analyze(arm)                                   # = reach.analyze(arm, reach.ReachConfig())
+result = reach.analyze(arm, config)                           # config: ReachConfig, how to compute; result.reach_config
+result = reach.analyze(arm, config, positions=sets, orientations=O)   # explicit inputs: PositionSet(s) x ONE OrientationSet
 ```
+
+**`ReachConfig`** (`robot_reach.config`, frozen; `to_json` / `from_json`; saved as result.json `config.reach_config`):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `step` | None | voxel step per axis (x, y, z), m; one number = every axis; None = longest FK side / `steps_across` |
+| `steps_across` | None | grid steps along the FK cloud's longest side (18 in 3-D, 40 planar) when `step` is None |
+| `grid_shape` | "auto" | "auto" (tightest of box / sphere / cylinder / hull), one of those, or a generator `(cloud (N,3), step (3,)) -> (P,3)` (recorded by `module:qualname`) |
+| `box` | None | an authored (center, size) box instead of the FK bounds |
+| `n_fk`, `seed` | 20 000, 0 | FK samples that bound the grid |
+| `joint_axes`, `joint_cells` | None (`default_joint_axes`), 91 | the joint maps |
+| `orientation` | `OrientationConfig()` | `down` (0,0,-1), `tilt_step_deg` 45, `roll_step_deg` 60, `max_tilt_deg` 180; `.build()` -> `OrientationSet` (22 x 6 = 132) |
+| `floor_z`, `singular_tol` | None, 0.01 | toy floor plane; near-singular threshold |
+
+`ReachConfig.from_legacy(config_dict, joint_maps)` is the upgrade path a result saved before it (v1-v3) loads through.
+The old keyword arguments (`step=`, `steps_across=`, `grid_shape=`, `box=`, `n_fk=`, `joint_axes=`, `joint_cells=`,
+`singular_tol=`, `seed=`, `floor_z=`, and `points=` for `positions=`) still work for one release: each warns
+`DeprecationWarning` and sets the matching field.
 
 1. **FK cloud** — sample joints, run FK, classify each sample. Works for any DOF (a pendulum's workspace
    is a circle no grid would hit) and bounds the grid, so nobody guesses an extent.
@@ -111,41 +132,41 @@ result = reach.analyze(arm)                   # step=, steps_across=, grid_shape
 Lower-level pieces are public too: `reach.fk_cloud`, `reach.reach_map(arm, positions, orientations)`,
 `reach.checked_inverse(arm, T)` (one IK call with every re-check: what `reach_map` runs per chunk, and what ready /
 goals call), `reach.joint_map`, `reach.joint_ranges`, `reach.Box`, `reach.OrientationSet.sample(approach=...)`,
-`reach.OrientationSet.from_rotations(R, approach)`.
+`reach.OrientationSet.from_rotations(R, down=)`.
 
-### 2b. Named point sets (`robot_reach.points`)
+### 2b. Named position sets (`robot_reach.points`)
 
-Generators make points; one analysis checks them all. A `PointSet` is named positions (P, 3) asked with the
-analysis' ONE orientation set; a pose is one position with only its own orientation. Every set goes through the same
-engine and re-checks as the bubble, one `ReachMap` each.
+Generators make positions; one analysis asks every orientation at every one of them. A `PositionSet` is named
+positions (P, 3), nothing else (`PointSet` is its deprecated alias for one release). The analysis' ONE
+`OrientationSet` is asked at every position of every set; there is no per-set or per-pose orientation (removed
+2026-12-06: `points.pose`, `points.poses`, `from_interests(as_pose=)`). Every set goes through the same engine and
+re-checks as the bubble, one `ReachMap` each.
 
 ```python
 from robot_reach import points
 
-result = reach.analyze(arm, points=[
+result = reach.analyze(arm, config, positions=[
     points.lattice("belt", belt, step=0.025),                 # a region, re-analysed densely (a Box, or pose= for a posed box)
-    points.point("drop_bin", (0.30, -0.45, 0.30)),            # every orientation of the shared set
-    points.pose("pick/01", tool_pose),                        # only its own orientation: OK / a code, every IK solution
-    *points.poses("pick", tool_poses),                        # K poses -> pick/01 ... pick/K, one set each
-    *points.from_named_poses(named_poses, arm),               # robot_msgs NamedPose (a joint one via FK), duck-typed
-    *points.from_interests(description, base_from_world),     # PointOfInterest -> point (as_pose=True: pose), RegionOfInterest -> lattice
-])
+    points.point("drop_bin", (0.30, -0.45, 0.30)),            # one position (or several)
+    *points.from_named_poses(named_poses, arm),               # robot_msgs NamedPose: its tool position (a joint one via FK)
+    *points.from_interests(description, base_from_world),     # PointOfInterest -> point, RegionOfInterest -> lattice
+], orientations=reach.OrientationSet.sample(down=(0, 0, -1)))
 result.points["belt"]                  # ReachMap; result.points["bubble"] is result.reach
 result.point_set("belt").source        # provenance: {"generator": "lattice", "box": ..., "step_m": 0.025}
-result.set_summary("pick/01")          # {"reachable": True, "ik_solutions": 8, "configurations": [...], ...}
+result.set_summary("drop_bin")         # {"points": 1, "orientations": 132, "share_at_least": {...}, ...}
 result.workspace("belt")               # ReachableWorkspace at the set's own voxel
 more = result.with_points(points.lattice("belt_fine", belt, step=0.010))   # a NEW result (add_points: alias)
 ```
 
 | Name | Returns | Notes |
 |---|---|---|
-| `PointSet(name, positions, source={}, orientations=None)` | | `kind` "points" / "pose", `step`; only a pose (1 position × 1 orientation) carries its own orientations: a different orientation set is a different `analyze(orientations=)` |
-| `points.bubble(arm, *, step=, steps_across=, grid_shape=, box=, n_fk=, seed=)` | `PointSet` "bubble" | exactly `analyze()`'s grid; passed in `points=` it IS the grid |
-| `points.lattice(name, box, step, *, pose=None)` | `PointSet` | `Box.grid(step)`, or the box posed by a 4x4 |
-| `points.point(name, xyz)`, `points.pose(name, T)`, `points.poses(prefix, Ts)` | `PointSet` / list | |
-| `points.from_named_poses(named, arm, prefix="named")`, `points.from_interests(desc, base_from_parent, step=, as_pose=)` | list | duck-typed; robot_reach imports neither type |
-| `analyze(arm, ..., points=[...])` | `ReachResult` | the sets solved after the bubble, same orientation set and tolerances |
-| `ReachResult.points` / `.point_set(name)` / `.set_summary(name)` | dict / `PointSet` / dict | |
+| `PositionSet(name, positions, source={})` | | `step` (smallest axis), `step_xyz`; `kind` is "points" ("pose" only for a set read from a file saved before 2026-12-06) |
+| `points.bubble(arm, *, step=, steps_across=, grid_shape=, box=, n_fk=, seed=)` | `PositionSet` "bubble" | exactly `analyze()`'s grid; passed in `positions=` it IS the grid |
+| `points.lattice(name, box, step, *, pose=None)` | `PositionSet` | `Box.grid(step)`, or the box posed by a 4x4 |
+| `points.point(name, xyz)` | `PositionSet` | one (3,) or several (N, 3) positions |
+| `points.from_named_poses(named, arm, prefix="named")`, `points.from_interests(desc, base_from_parent, step=)` | list | duck-typed; robot_reach imports neither type; a pose's orientation is kept in `source` only |
+| `analyze(arm, config, positions=[...], orientations=O)` | `ReachResult` | the sets solved after the bubble, the same ONE orientation set and tolerances |
+| `ReachResult.points` / `.point_set(name)` / `.set_summary(name)` / `.reach_config` | dict / `PositionSet` / dict / `ReachConfig` | |
 | `ReachResult.with_points(*sets)` (`add_points`) | `ReachResult` | new result, same name replaces; needs the live arm |
 | `ReachResult.workspace(name="bubble")` | `ReachableWorkspace` | |
 
@@ -178,16 +199,27 @@ come from robot_msgs' `euler_to_matrix` (bit-identical), except `urdf.py`, which
 
 ```python
 folder = result.save("out/ur5e")              # result.json + reach.reach.npz + cloud.npz + joint_maps.npz (+ sets/<name>.reach.npz)
+result.reach_config                           # the ReachConfig it was computed with (rebuilt for a v1-v3 result)
 result = reach.load("out/ur5e")               # the arm is rebuilt from meta["factory"] when it has one
 result.summary()                              # plain dict: counts, codes, levels, timings
 ```
 
-Named point sets are additive: `sets/<name>.reach.npz` (an ordinary reach map file each) and a `"point_sets"` index in
-result.json; a folder saved before them loads with the bubble alone (`tests/fixtures/golden/result_v3_ur5e`), so the
-schema stays `robot_reach.result.v3`. A set with its own named orientation subsets adds `subset_*` arrays to its file.
+Named sets are `sets/<name>.reach.npz` (an ordinary reach map file each) and a `"point_sets"` index in result.json.
 
-Pickle-free and versioned (`schema` strings `robot_reach.result.vN` / `robot_reach.reach_map.vN`, bumped when the
-layout changes; the examples CLI recomputes a result saved under an older one): readable without the code.
+**Readable forever.** One schema convention for every core file, `robot_reach.<kind>.v<N>` (`robot_reach.schema`:
+`name`, `parse`, `version_of`), and every loader accepts every older version through an explicit upgrade function:
+
+| File | Now | Older, read through |
+|---|---|---|
+| result.json | `robot_reach.result.v4` (adds `config.reach_config`, `settings.step_xyz_m`; no pose sets) | v1-v3: `analyze._upgrade_result` (`ReachConfig.from_legacy`; a v3 pose set reads back as legacy `kind == "pose"`) |
+| *.reach.npz | `robot_reach.reach_map.v3` (the set's `subset_*` masks always, `meta.codes` = {name: int}) | v1-v2: `reach._upgrade_reach_map` (masks from tilt, today's code ints, unchanged since v1) |
+| region spec | `robot_reach.region.v1` | - |
+| *.npz sampler | `robot_reach.pose_sampler.v1` | - |
+
+A newer version than the code knows is refused, never guessed. tests/fixtures/saved/ holds files written by the
+previous code (main @ 181c795: result.v3 with a pose set, reach_map.v2, region.v1, pose_sampler.v1) and
+tests/test_saved_formats.py loads each and checks the numbers main read back from them. Pickle-free: readable without
+the code. (mounting / ready / goals keep their own strings until they leave the package.)
 
 ## 4. Out: what a downstream consumer reads
 
@@ -220,17 +252,36 @@ Workspaces, by name (`reach.LEVEL_NAMES`): **reachable** (at least one orientati
 every roll) · **dexterous** (every sampled orientation). Nested: each includes the next. All four are
 masks over one map.
 
-The levels read the orientation set's named subsets (`OrientationSet.subset("top_down" | "hemisphere" | "dexterous")`,
-`.tested(name)`): by default top-down = tilt 0, hemisphere = tilt ≤ 90°, dexterous = all. `OrientationSet.from_rotations(R,
-approach, subsets=None)` builds a set from any generator's rotations (tilt and roll read back); an EMPTY subset means
+The levels read the orientation set's masks, computed ONCE when the set is made (`OrientationSet.masks`,
+`.subset("top_down" | "hemisphere" | "dexterous")`, `.tested(name)`), from its **down direction** (`OrientationSet.down`,
+saved as `approach`): by default top-down = tilt 0 from down, hemisphere = tilt ≤ 90°, dexterous = all.
+`OrientationSet.from_rotations(R, down=, subsets=None)` builds a set from any generator's rotations (tilt and roll read
+back); an EMPTY subset means
 **not tested**: that level and every one above it are never claimed, `workspace(kind)` is False, `score(kind)` is NaN and
 the legend says "not tested". (Before 2026-12-06, a Fibonacci set promoted hemisphere points to top-down.)
 
-**`Code`** (`reach.Code`, `reach.CODE_LABELS`, `reach.CODE_COLORS`) — one vocabulary for every view:
-`OK`, `NO_SOLUTION`, `JOINT_LIMIT`, `SINGULAR`, `COLLISION`, `SELF_COLLISION`, `ENVIRONMENT_COLLISION`
-(the three collision codes are returned by your IK/FK; `reach.codes.is_collision`), `TORQUE_LIMIT`,
-`FK_MISMATCH`, `FK_FAIL` (linkage cannot close), `EXCLUDED` (a filtered-out IK configuration, in memory
-only), `PAD` (unused slot).
+**`Code`** (`reach.Code`, `reach.CODE_LABELS`, `reach.CODE_COLORS`) — one vocabulary for every view, and it is
+robot_msgs': every failure code IS one `robot_msgs.manipulation.IKFailure` member (`reach.codes.FAILURES`, 1:1,
+tests/test_contract.py), reachable by its robot_msgs name as an alias of the same int. `Code` stays the int8 the files
+store.
+
+| `Code` (int) | robot_msgs `IKFailure` | |
+|---|---|---|
+| `OK` (0) | - | the only good one |
+| `NO_SOLUTION` (1) | `UNREACHABLE` | IK found nothing |
+| `JOINT_LIMIT` (2) | `JOINT_LIMITS` | after trying the ±2π twin |
+| `SINGULAR` (3) | `NEAR_SINGULARITY` | |
+| `COLLISION` (4) | `COLLISION` | side unknown (a bool adapter) |
+| `TORQUE_LIMIT` (5) | `TORQUE_LIMITS` | static gravity torque |
+| `FK_MISMATCH` (6) | `FK_MISMATCH` | the round trip: the solver lied |
+| `FK_FAIL` (7) | `LINKAGE_NON_CLOSURE` | linkage cannot close |
+| `SELF_COLLISION` (8) | `SELF_COLLISION` | returned by your IK/FK |
+| `ENVIRONMENT_COLLISION` (9) | `SCENE_COLLISION` | returned by your IK/FK (or the toy floor) |
+| `EXCLUDED` (10) | - | a filtered-out IK configuration, in memory only |
+| `PAD` (-1) | - | unused or duplicate solution slot |
+
+`code.failure`, `Code.from_failure(IKFailure.X)`, `Code.parse(int | name | robot_msgs name | value)`;
+`reach.codes.is_collision`. Needs robot-msgs ≥ 0.23.0 (`TORQUE_LIMITS`, `COLLISION`, `FK_MISMATCH` were added there).
 
 Typical downstream queries today are a few lines of numpy over these arrays (worked example §4-5):
 
@@ -300,8 +351,8 @@ voxel to put the arm there, **Next ▶** walks every (orientation, IK solution) 
 name; **Cut**, **Blob** (voxel surface that keeps holes), **FK cloud**, **Jog** sliders with live code and
 torque, **Ask here** → a box you move and tilt in 3-D (its −Z is the approach) → **Compute box** and
 **Drop POI**; joint ranges as one histogram per joint; show/hide the skeleton. **Point sets**: one checkbox per named
-set in the Workspace panel (`belt · 5,049 pts @ 25 mm · top-down 94 %`, `pick/01 · pose ✓ 8 IK solutions`): each set is
-drawn at its own voxel size in the map's colours, a pose as a tool frame with a green / red dot; untick to hide.
+set in the Workspace panel (`belt · 5,049 pts @ 25 mm · top-down 94 %`, `drop_bin · 1 pt · top-down 100 %`): each set is
+drawn at its own voxel size in the map's colours (a pose set read from a pre-2026-12-06 file: a tool frame with a green / red dot); untick to hide.
 
 ### 5b. Compare finished analyses (`robot_reach.compare`, `robot_reach.compare_viewer`)
 

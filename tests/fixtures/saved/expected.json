@@ -1,0 +1,84 @@
+{
+  "built_from": "181c795",
+  "result": {
+    "schema": "robot_reach.result.v3",
+    "bubble_positions": 57,
+    "bubble_orientations": 24,
+    "bubble_code_counts": {
+      "OK": 1536,
+      "NO_SOLUTION": 9408
+    },
+    "bubble_levels": [
+      49,
+      0,
+      0,
+      0,
+      0,
+      0,
+      8
+    ],
+    "sets": {
+      "belt": {
+        "positions": 9,
+        "orientations": 24,
+        "code_counts": {
+          "OK": 1728
+        },
+        "kind": "points"
+      },
+      "drop": {
+        "positions": 1,
+        "orientations": 24,
+        "code_counts": {
+          "OK": 192
+        },
+        "kind": "points"
+      },
+      "pick/01": {
+        "positions": 1,
+        "orientations": 1,
+        "code_counts": {
+          "OK": 8
+        },
+        "kind": "pose"
+      }
+    },
+    "summary_reach": {
+      "positions": 57,
+      "orientations": 24,
+      "ik_branches": 8,
+      "targets": 1368,
+      "ok_solutions": 1536,
+      "branch_codes": {
+        "OK": 1536,
+        "NO_SOLUTION": 9408
+      },
+      "points_by_level": {
+        "3": 0,
+        "4": 0,
+        "5": 0,
+        "6": 8
+      },
+      "max_solutions_at_one_pose": 8
+    }
+  },
+  "rr": {
+    "positions": 72,
+    "orientations": 1,
+    "code_counts": {
+      "OK": 22,
+      "NO_SOLUTION": 28,
+      "JOINT_LIMIT": 36,
+      "TORQUE_LIMIT": 30
+    }
+  },
+  "region": {
+    "region": "reachable",
+    "grid_points": 8,
+    "ik_solutions": 1536
+  },
+  "sampler": {
+    "poses": 192,
+    "rows": 1536
+  }
+}

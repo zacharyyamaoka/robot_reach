@@ -74,7 +74,7 @@ def test_ik_codes_and_the_adapter_fold_into_the_same_codes():
 
 # ------------------------------------------------------------------ 5. no floor on the UR
 def test_the_ur_examples_have_no_floor():
-    assert "floor_z" not in EXAMPLES["ur5e"][1]
+    assert EXAMPLES["ur5e"][1].floor_z is None
     import inspect
 
     from robot_reach import examples
@@ -107,7 +107,7 @@ def test_analyze_records_every_setting_and_old_results_still_load(tmp_path):
     assert st["grid_shape_points"]["box"] > st["grid_points"] and len(st["lattice"]) == 3
     res.save(tmp_path / "ur")
     doc = json.loads((tmp_path / "ur" / "result.json").read_text())
-    assert doc["schema"] == "robot_reach.result.v3" and doc["config"]["settings"]["grid_shape"] == st["grid_shape"]
+    assert doc["schema"] == "robot_reach.result.v4" and doc["config"]["settings"]["grid_shape"] == st["grid_shape"]
     # a v2 result (no settings) still loads, and its settings are read back from what it stored
     del doc["config"]["settings"]
     doc["schema"] = "robot_reach.result.v2"
@@ -253,6 +253,8 @@ def test_viewer_settings_card_edit_reset_compute(viewer):
     v._settings_changed()
     v._compute_workspace()
     assert v.reach.orientations.resolution()["tilt_step_deg"] == 90.0 and v.result.config["settings"]["orientation"]["tilt_step_deg"] == 90.0
+    assert v.result.reach_config.orientation.tilt_step_deg == 90.0  # the card's values recorded as the ReachConfig
+    assert len(v.result.reach_config.orientation.build()) == v.reach.n_orientations
     assert v.g_set_btns.disabled and len(v.visible_index) > 0
 
 

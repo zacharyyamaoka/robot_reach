@@ -1,0 +1,13 @@
+{
+  "schema": "robot_reach.region.v1",
+  "chain": "ur5e",
+  "frame": "base_link",
+  "region": "reachable",
+  "parent": "full",
+  "rule": "any",
+  "within_deg": null,
+  "zones": [],
+  "configurations": null,
+  "grid_points": 8,
+  "ik_solutions": 1536
+}

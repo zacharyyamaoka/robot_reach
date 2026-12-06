@@ -106,7 +106,7 @@ print([Code(int(c)).name for c in arm.check(probe, singular_tol=0.05)])
 
 # %%
 t = time.perf_counter()
-result = rr.analyze(arm, floor_z=-0.05)
+result = rr.analyze(arm, rr.ReachConfig(floor_z=-0.05))  # how to compute: one ReachConfig, recorded in the result
 print(f"analyze: {time.perf_counter() - t:.2f} s")
 s = result.summary()
 print({k: s[k] for k in ("arm", "dof", "task", "fk_samples")})

@@ -120,19 +120,15 @@ def test_point_sets_get_one_checkbox_each_and_toggle_their_drawing():
     from robot_reach import OrientationSet, points
     from robot_reach.viewer import ReachViewer
 
-    T = np.eye(4)
-    T[:3, :3] = np.diag([1.0, -1.0, -1.0])
-    T[:3, 3] = (0.5, 0.0, 0.15)
-    far = T.copy()
-    far[:3, 3] = (1.3, 0.0, 0.1)
-    result = rr.analyze(ur5e(), step=0.25, orientations=OrientationSet.sample(tilt_step_deg=90, n_rolls=4), points=[
-        points.lattice("belt", rr.Box((0.55, 0.0, 0.1), (0.2, 0.3, 0.1)), step=0.1), points.pose("pick/01", T), points.pose("too_far", far)])
+    result = rr.analyze(ur5e(), rr.ReachConfig(step=0.25), orientations=OrientationSet.sample(tilt_step_deg=90, n_rolls=4), positions=[
+        points.lattice("belt", rr.Box((0.55, 0.0, 0.1), (0.2, 0.3, 0.1)), step=0.1), points.point("pick", (0.5, 0.0, 0.15)),
+        points.point("too_far", (1.3, 0.0, 0.1))])
     v = ReachViewer(result)
     try:
-        assert list(v.g_sets) == ["bubble", "belt", "pick/01", "too_far"]
+        assert list(v.g_sets) == ["bubble", "belt", "pick", "too_far"]
         assert v.g_sets["belt"].label.startswith("belt · 24 pts @ 100 mm · top-down")
-        assert v.g_sets["pick/01"].label == "pick/01 · pose ✓ 8 IK solutions"
-        assert v.g_sets["too_far"].label == "too_far · pose ✗ no IK solution"
+        assert v.g_sets["pick"].label.startswith("pick · 1 pt · top-down")
+        assert v.g_sets["too_far"].label == "too_far · 1 pt · top-down 0 %"
         belt = v.set_overlays["belt"]
         assert belt.visible and len(belt.shown_index) > 0 and belt.step == pytest.approx(0.1)
         v._set_toggled("belt", False)
@@ -143,5 +139,20 @@ def test_point_sets_get_one_checkbox_each_and_toggle_their_drawing():
         assert len(v.overlay.shown_index) > 0
         v._set_toggled("belt", True)
         assert len(v.set_overlays["belt"].shown_index) > 0
+    finally:
+        v.stop()
+
+
+def test_a_saved_pose_set_from_before_the_contract_still_draws_as_a_pose():
+    """tests/fixtures/saved/result_v3_sets was written by main @ 181c795 with a `points.pose` set (since removed)."""
+    from pathlib import Path
+
+    from robot_reach.viewer import ReachViewer
+
+    result = rr.load(Path(__file__).parent / "fixtures" / "saved" / "result_v3_sets")
+    v = ReachViewer(result)
+    try:
+        assert list(v.g_sets) == ["bubble", "belt", "drop", "pick/01"]
+        assert v.g_sets["pick/01"].label == "pick/01 · pose ✓ 8 IK solutions"
     finally:
         v.stop()
