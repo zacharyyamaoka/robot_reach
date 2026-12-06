@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 reports/media/
 .pytest_cache/
+# mkdocs-gallery writes the generated example pages here on every docs build
+docs/pages/examples/

@@ -25,7 +25,10 @@ re-sync is a paste.
 
 Publishing (GitHub Pages, https://zacharyyamaoka.github.io/robot_reach/): the page is static; `site/` IS the Pages root
 (index.html, media/, the notebook copies). `site/publish_pages.py` commits it to the `gh-pages` branch and pushes it
-(robot_trajectories' pattern); nothing is built in CI.
+(robot_trajectories' pattern); this page is not built in CI. The docs (mkdocs.yml, the example gallery) ARE: CI builds
+them and deploys them under docs/ on the same branch (https://zacharyyamaoka.github.io/robot_reach/docs/); this page
+links there from its nav, its hero and its closing line. WHY the landing stays the home page (2026-12-06, docs proposal
+P1 accepted): it carries the hero video and "How it fits together"; the gallery is mounted beside it, not instead.
 
 WHY no BAM arm on this page (2026-12-06): it is public, and bam_fb_v2 (its CAD meshes, its numbers) is proprietary and
 its adapter lives in private bam_ws; the recordings imported here are the UR5e's only.
@@ -501,7 +504,7 @@ TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta 
 <style>@@PT_CSS@@</style></head><body>
 <header class="nav"><div class="nav-in">
 <a class="brand" href="#top">@@MARK@@<span>robot_reach</span></a>
-<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#how-it-fits">How it fits</a><a href="#viewer">Viewer</a><a href="#addons">Add-ons</a><a href="#example">Worked example</a><a href="#api">API</a><a href="@@GITHUB@@">GitHub</a></nav>
+<nav class="nav-links"><a href="#happy-path">Quickstart</a><a href="#how-it-fits">How it fits</a><a href="#viewer">Viewer</a><a href="#addons">Add-ons</a><a href="#example">Worked example</a><a href="#api">API</a><a href="docs/">Docs</a><a href="@@GITHUB@@">GitHub</a></nav>
 <button class="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"></button>
 </div></header>
 <main class="pt-landing" id="top">
@@ -518,6 +521,7 @@ click around in viser while Python recomputes.</p>
 <div class="actions">
 <a class="btn primary" href="#happy-path">Quickstart</a>
 <a class="btn" href="#viewer">See the viewer</a>
+<a class="btn" href="docs/">Docs &amp; examples</a>
 <a class="btn" href="@@GITHUB@@">GitHub</a>
 </div>
 </div>
@@ -623,7 +627,7 @@ separately (<code>docs/proposals/</code>); it is not code yet.</p></div>
 <details class="fold"><summary>Show the API reference</summary><div class="doc">@@API@@</div></details>
 </section>
 
-<section class="cta">@@MARK@@<p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, or read the <a href="@@GITHUB@@">source on GitHub</a>.</p></section>
+<section class="cta">@@MARK@@<p>Start with the <a href="#happy-path">quickstart</a>, watch the <a href="#viewer">viewer</a>, climb the <a href="docs/">examples</a> (one runnable script per page), or read the <a href="@@GITHUB@@">source on GitHub</a>.</p></section>
 </main>
 <footer><a href="@@GITHUB@@">robot_reach</a> · MIT · every number and picture on this page was produced by the code at @@COMMIT@@, built @@DATE@@.</footer>
 <script>
