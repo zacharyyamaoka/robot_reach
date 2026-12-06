@@ -114,29 +114,50 @@ class ReachMap:
         return out.reshape(self.n_positions, self.n_orientations, -1)
 
     def score(self, kind: str = "dexterous") -> np.ndarray:
-        """(P,) fraction of the kind's orientation subset that has an OK branch."""
+        """(P,) fraction of the kind's orientation subset that has an OK branch; NaN when the set holds no
+        orientation of that kind (not tested)."""
         if self.task == "position" or kind == "reachable":
             return self.valid_mask.any(axis=1).astype(float)
-        mask = getattr(self.orientations, kind)
+        mask = self.orientations.subset(kind)
+        if not mask.any():
+            return np.full(self.n_positions, np.nan)
         return self.valid_mask[:, mask].mean(axis=1)
 
     def workspace(self, kind: str = "reachable", threshold: float = 1.0) -> np.ndarray:
         """(P,) bool: points that belong to the kind. Thresholds default to 1.0 (all orientations
-        of the subset), as in v1; lower it to forgive sampling at the boundary."""
+        of the subset), as in v1; lower it to forgive sampling at the boundary. A kind the orientation
+        set never tested (an empty subset) is False everywhere: not claimed."""
         if kind == "reachable":
             return self.valid_mask.any(axis=1)
-        if self.task == "position":
+        if self.task == "position" or not self.orientations.tested(kind):
             return np.zeros(self.n_positions, bool)  # explicit: not claimed, not computed
         return self.score(kind) >= threshold - 1e-9
 
+    def untested_levels(self) -> tuple[int, ...]:
+        """The `codes.LEVEL_NAMES` keys this map cannot judge: from the first level whose orientation subset is
+        empty, on (levels are nested, so nothing above an untested level is claimed either). () for the
+        default tilt-ring set; (4, 5, 6) for a Fibonacci set with no orientation exactly along the approach."""
+        if self.task == "position":
+            return ()
+        for key, kind in ((4, "top_down"), (5, "hemisphere"), (6, "dexterous")):
+            if not self.orientations.tested(kind):
+                return tuple(k for k in (4, 5, 6) if k >= key)
+        return ()
+
     def levels(self, threshold: float = 1.0) -> np.ndarray:
         """(P,) the workspace level of each point, as an int key of `codes.LEVEL_NAMES`: 0 unreachable,
-        3 reachable, 4 top-down, 5 hemisphere, 6 dexterous (the highest that holds; nested)."""
+        3 reachable, 4 top-down, 5 hemisphere, 6 dexterous (the highest that holds; nested).
+
+        A level whose orientation subset is empty is NOT TESTED (`untested_levels()`): the ladder stops below
+        it and never promotes a point past it. WHY (spike, docs/proposals/api-layout-2026-12-06.md): with
+        graspnet's Fibonacci views, which hold no exact "down", nesting called 115 of 117 belt points top-down
+        while zero top-down orientations had been tested."""
         lv = np.where(self.workspace("reachable"), 3, 0)
         if self.task != "position":
-            lv = np.where(self.workspace("four_dof", threshold), 4, lv)
-            lv = np.where(self.workspace("hemisphere", threshold), 5, lv)
-            lv = np.where(self.workspace("dexterous", threshold), 6, lv)
+            for key, kind in ((4, "four_dof"), (5, "hemisphere"), (6, "dexterous")):
+                if not self.orientations.tested(kind):
+                    break  # not tested: the ladder stops here
+                lv = np.where(self.workspace(kind, threshold), key, lv)
         return lv
 
     def solutions(self, p: int) -> list[tuple[int, int, np.ndarray]]:
@@ -201,6 +222,8 @@ class ReachMap:
             "configurations": None if self.configurations is None else self.configurations.to_json(),
         }
         extra = {} if self.sol_config is None else {"sol_config": self.sol_config}
+        if self.orientations.subsets is not None:  # additive: an older reader ignores them and re-derives from tilt
+            extra.update({f"subset_{name}": np.asarray(mask, bool) for name, mask in self.orientations.subsets.items()})
         np.savez_compressed(
             path,
             **extra,
@@ -223,12 +246,13 @@ class ReachMap:
             if meta.get("schema") not in READABLE:
                 raise ValueError(f"{path}: schema {meta.get('schema')!r}, expected one of {READABLE}")
             configs = meta.get("configurations")
+            subsets = {k[len("subset_"):]: z[k] for k in z.files if k.startswith("subset_")} or None
             return cls(
                 arm_name=meta["arm_name"],
                 joint_names=tuple(meta["joint_names"]),
                 task=meta["task"],
                 positions=z["positions"],
-                orientations=OrientationSet(R=z["R"], tilt=z["tilt"], roll=z["roll"], approach=z["approach"]),
+                orientations=OrientationSet(R=z["R"], tilt=z["tilt"], roll=z["roll"], approach=z["approach"], subsets=subsets),
                 code=z["code"],
                 sol_index=z["sol_index"],
                 sol_q=z["sol_q"],
@@ -237,6 +261,96 @@ class ReachMap:
                 sol_config=z["sol_config"] if "sol_config" in z else None,
                 configurations=None if not configs else IKConfigurations.from_json(configs),
             )
+
+
+def checked_inverse(
+    arm: Arm,
+    T: np.ndarray,
+    *,
+    pos_tol: float = 1e-4,
+    rot_tol: float = 1e-3,
+    dedupe_tol: float = 1e-5,
+    floor_z: float | None = None,
+    torque: bool = True,
+    singular_tol: float = 0.0,
+    w_ref: float | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Every IK solution of every target, each re-checked: (q (N, S, dof), code (N, S)); `Code.OK` only where it holds.
+
+    The engine's one check, the same for the reach map and for every other caller that asks IK (ready poses,
+    pose goals): 1. joint limits (after trying the +-2pi twin of each revolute joint, which moves q into range),
+    2. the FK round trip (`pos_tol` m, `rot_tol` rad, as far as `arm.task` asks), 3. duplicates (a later slot with
+    the same joints becomes PAD), 4. what your FK says about the posture, then the collision adapter / `floor_z`,
+    5. gravity torque against `arm.torque_limits` (`torque=False` skips it), 6. singularity (`singular_tol` > 0).
+
+    WHY one function (2026-12-06, docs/proposals/api-layout-2026-12-06.md): ready.py and goals.py called
+    `arm.inverse` directly and never re-ran the round trip, so a solver that said OK at the wrong pose was
+    believed there. "Never trust a solver's OK" holds only if every IK call goes through here."""
+    T = np.asarray(T, float).reshape(-1, 4, 4)
+    lower, upper = np.asarray(arm.lower, float), np.asarray(arm.upper, float)
+    revolute = np.asarray(arm.meta.get("revolute", [True] * arm.dof), bool)
+    torque_lim = None if (arm.torque_limits is None or not torque) else np.asarray(arm.torque_limits, float)
+    q, code = arm.inverse(T)
+    q = np.array(q, float)
+    n, S, dof = q.shape
+    code = np.array(code, np.int8)
+    live = code == Code.OK
+    # 1. joint limits (after trying the +-2pi twin of each revolute joint)
+    if live.any():
+        qq = _wrap_into_limits(q[live], lower, upper, revolute)
+        q[live] = qq
+        inside = np.all((qq >= lower - 1e-9) & (qq <= upper + 1e-9), axis=1)
+        sub = code[live]
+        sub[~inside] = Code.JOINT_LIMIT
+        code[live] = sub
+    # 2. FK round trip
+    live = code == Code.OK
+    fk_said = np.full(code.shape, int(Code.OK), np.int8)  # what your FK says about each posture
+    if live.any():
+        T_fk, fk_code = arm.forward_codes(q[live])
+        fk_said[live] = fk_code
+        tgt = np.repeat(T[:, None], S, axis=1)[live]
+        perr = np.linalg.norm(T_fk[:, :3, 3] - tgt[:, :3, 3], axis=1)
+        rerr = _rotation_error(T_fk[:, :3, :3], tgt[:, :3, :3], arm.task)
+        bad = fk_code == Code.FK_FAIL
+        sub = code[live]
+        sub[bad] = Code.FK_FAIL
+        sub[~bad & ((perr > pos_tol) | (rerr > rot_tol))] = Code.FK_MISMATCH
+        code[live] = sub
+    # 3. duplicates: two branches that are the same joint vector count once
+    if S > 1:
+        for a in range(S):
+            for b in range(a + 1, S):
+                both = (code[:, a] == Code.OK) & (code[:, b] == Code.OK)
+                if both.any():
+                    same = both & (np.max(np.abs(q[:, a] - q[:, b]), axis=1) < dedupe_tol)
+                    code[same, b] = Code.PAD
+    # 4. what your FK said about the posture (a self-collision), then the optional collision
+    #    adapter / floor, 5. torque, 6. singularity — only on survivors
+    flagged = (code == Code.OK) & (fk_said != Code.OK)
+    code[flagged] = fk_said[flagged]
+    live = code == Code.OK
+    if live.any():
+        hit = arm.collision_codes(q[live], floor_z=floor_z)
+        if hit is not None:
+            sub = code[live]
+            sub[hit != Code.OK] = hit[hit != Code.OK]
+            code[live] = sub
+    live = code == Code.OK
+    if live.any() and torque_lim is not None:
+        tau = arm.gravity_torque(q[live])
+        if tau is not None:
+            sub = code[live]
+            sub[np.any(np.abs(tau) > torque_lim, axis=1)] = Code.TORQUE_LIMIT
+            code[live] = sub
+    live = code == Code.OK
+    if live.any():
+        sing = arm.is_singular(q[live], singular_tol=singular_tol, w_ref=w_ref)
+        if sing is not None:
+            sub = code[live]
+            sub[sing] = Code.SINGULAR
+            code[live] = sub
+    return q, code
 
 
 def reach_map(
@@ -252,7 +366,7 @@ def reach_map(
     w_ref: float | None = None,
     progress=None,
 ) -> ReachMap:
-    """IK every branch at every (position, orientation); classify each branch.
+    """IK every branch at every (position, orientation); classify each branch (`checked_inverse`).
 
     `pos_tol` / `rot_tol` are the FK round-trip tolerances (m, rad). `singular_tol` (relative to
     `w_ref`, a typical manipulability) marks near-singular branches SINGULAR; 0 turns it off."""
@@ -261,9 +375,6 @@ def reach_map(
     if orientations is None or arm.task == "position":
         orientations = OrientationSet.identity()
     P, O = len(positions), len(orientations)
-    lower, upper = np.asarray(arm.lower, float), np.asarray(arm.upper, float)
-    revolute = np.asarray(arm.meta.get("revolute", [True] * arm.dof), bool)
-    torque_lim = None if arm.torque_limits is None else np.asarray(arm.torque_limits, float)
 
     codes_chunks, idx_chunks, q_chunks = [], [], []
     width = None
@@ -275,65 +386,9 @@ def reach_map(
         T[:, :3, :3] = orientations.R[o_idx]
         T[:, :3, 3] = positions[p_idx]
         T[:, 3, 3] = 1.0
-        q, code = arm.inverse(T)
+        q, code = checked_inverse(arm, T, pos_tol=pos_tol, rot_tol=rot_tol, dedupe_tol=dedupe_tol, floor_z=floor_z,
+                                  singular_tol=singular_tol, w_ref=w_ref)
         n, S, dof = q.shape
-        code = code.copy()
-        live = code == Code.OK
-        # 1. joint limits (after trying the +-2pi twin of each revolute joint)
-        if live.any():
-            qq = _wrap_into_limits(q[live], lower, upper, revolute)
-            q[live] = qq
-            inside = np.all((qq >= lower - 1e-9) & (qq <= upper + 1e-9), axis=1)
-            sub = code[live]
-            sub[~inside] = Code.JOINT_LIMIT
-            code[live] = sub
-        # 2. FK round trip
-        live = code == Code.OK
-        fk_said = np.full(code.shape, int(Code.OK), np.int8)  # what your FK says about each posture
-        if live.any():
-            T_fk, fk_code = arm.forward_codes(q[live])
-            fk_said[live] = fk_code
-            tgt = np.repeat(T[:, None], S, axis=1)[live]
-            perr = np.linalg.norm(T_fk[:, :3, 3] - tgt[:, :3, 3], axis=1)
-            rerr = _rotation_error(T_fk[:, :3, :3], tgt[:, :3, :3], arm.task)
-            bad = fk_code == Code.FK_FAIL
-            sub = code[live]
-            sub[bad] = Code.FK_FAIL
-            sub[~bad & ((perr > pos_tol) | (rerr > rot_tol))] = Code.FK_MISMATCH
-            code[live] = sub
-        # 3. duplicates: two branches that are the same joint vector count once
-        if S > 1:
-            for a in range(S):
-                for b in range(a + 1, S):
-                    both = (code[:, a] == Code.OK) & (code[:, b] == Code.OK)
-                    if both.any():
-                        same = both & (np.max(np.abs(q[:, a] - q[:, b]), axis=1) < dedupe_tol)
-                        code[same, b] = Code.PAD
-        # 4. what your FK said about the posture (a self-collision), then the optional collision
-        #    adapter / floor, 5. torque, 6. singularity — only on survivors
-        flagged = (code == Code.OK) & (fk_said != Code.OK)
-        code[flagged] = fk_said[flagged]
-        live = code == Code.OK
-        if live.any():
-            hit = arm.collision_codes(q[live], floor_z=floor_z)
-            if hit is not None:
-                sub = code[live]
-                sub[hit != Code.OK] = hit[hit != Code.OK]
-                code[live] = sub
-        live = code == Code.OK
-        if live.any() and torque_lim is not None:
-            tau = arm.gravity_torque(q[live])
-            if tau is not None:
-                sub = code[live]
-                sub[np.any(np.abs(tau) > torque_lim, axis=1)] = Code.TORQUE_LIMIT
-                code[live] = sub
-        live = code == Code.OK
-        if live.any():
-            sing = arm.is_singular(q[live], singular_tol=singular_tol, w_ref=w_ref)
-            if sing is not None:
-                sub = code[live]
-                sub[sing] = Code.SINGULAR
-                code[live] = sub
 
         width = S if width is None else max(width, S)
         rows, cols = np.nonzero(code == Code.OK)

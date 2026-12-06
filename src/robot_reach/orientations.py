@@ -12,26 +12,25 @@ crossed with evenly spaced rolls about the tool axis. The ring at 0 deg is exact
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
 
+from .generators import frames as _frames
+from .generators import orientations as _orientations
 
-def _frame_from_z(z: np.ndarray) -> np.ndarray:
-    """(N,3) unit z -> (N,3,3) right-handed frames with that +Z (x chosen deterministically)."""
-    z = z / np.linalg.norm(z, axis=-1, keepdims=True)
-    helper = np.where(np.abs(z[:, [0]]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]])
-    x = helper - np.sum(helper * z, axis=-1, keepdims=True) * z
-    x /= np.linalg.norm(x, axis=-1, keepdims=True)
-    y = np.cross(z, x)
-    return np.stack([x, y, z], axis=-1)
+# The named subsets a workspace level reads (P5, docs/proposals/api-layout-2026-12-06.md). An EMPTY subset means
+# "not tested": the set holds no orientation of that kind, so no point can be judged on it.
+SUBSETS = ("top_down", "hemisphere", "dexterous")
+TOP_DOWN_TOL = 1e-6  # rad: "straight down" means the approach itself, not the nearest sampled direction
 
 
-def _rot_z(angle: np.ndarray) -> np.ndarray:
-    c, s = np.cos(angle), np.sin(angle)
-    R = np.zeros(np.shape(angle) + (3, 3))
-    R[..., 0, 0], R[..., 0, 1], R[..., 1, 0], R[..., 1, 1], R[..., 2, 2] = c, -s, s, c, 1.0
-    return R
+def default_subsets(tilt: np.ndarray) -> dict[str, np.ndarray]:
+    """The subsets from the tilt alone: top-down = tilt 0 (every roll of the approach itself), hemisphere = tilt
+    up to 90°, dexterous = all. A set with no tilt-0 orientation (a Fibonacci set) gets an EMPTY top-down subset."""
+    tilt = np.asarray(tilt, float)
+    return {"top_down": tilt < TOP_DOWN_TOL, "hemisphere": tilt <= np.pi / 2 + 1e-6, "dexterous": np.ones(len(tilt), bool)}
 
 
 @dataclass(frozen=True, eq=False)
@@ -40,23 +39,65 @@ class OrientationSet:
     tilt: np.ndarray  # (O,) angle between the tool +Z and the approach axis, rad
     roll: np.ndarray  # (O,) roll about the tool axis, rad
     approach: np.ndarray  # (3,) the reference approach direction (default straight down)
+    # {"top_down", "hemisphere", "dexterous"} -> (O,) bool; None = `default_subsets(tilt)`. An empty one = not tested.
+    subsets: Mapping[str, np.ndarray] | None = None
 
     def __len__(self) -> int:
         return len(self.R)
 
+    def subset(self, name: str) -> np.ndarray:
+        """(O,) bool: the orientations of a named subset (`SUBSETS`; "four_dof" is top_down's old name)."""
+        name = "top_down" if name == "four_dof" else name
+        if name not in SUBSETS:
+            raise ValueError(f"unknown orientation subset {name!r}: one of {SUBSETS}")
+        if self.subsets is not None and name in self.subsets:
+            return np.asarray(self.subsets[name], bool)
+        return default_subsets(self.tilt)[name]
+
+    def tested(self, name: str) -> bool:
+        """Does the set hold any orientation of this subset? False = levels built on it are "not tested"."""
+        return bool(self.subset(name).any())
+
+    @property
+    def top_down(self) -> np.ndarray:
+        """Approach fixed, every roll: the top-down picking set (empty = top-down not tested)."""
+        return self.subset("top_down")
+
     @property
     def four_dof(self) -> np.ndarray:
-        """Approach fixed, every roll: the top-down picking set."""
-        return self.tilt < 1e-6
+        """`top_down`'s old name, kept: the map's masks and saved callers say four_dof."""
+        return self.subset("top_down")
 
     @property
     def hemisphere(self) -> np.ndarray:
         """Every approach within 90 deg of the reference, every roll."""
-        return self.tilt <= np.pi / 2 + 1e-6
+        return self.subset("hemisphere")
 
     @property
     def dexterous(self) -> np.ndarray:
-        return np.ones(len(self.R), bool)
+        return self.subset("dexterous")
+
+    @classmethod
+    def from_rotations(cls, rotations, approach=(0.0, 0.0, -1.0), *, subsets: Mapping[str, np.ndarray] | None = None) -> OrientationSet:
+        """ANY generator's rotations (O, 3, 3), tool approach in column 2, as a set the engine can level.
+
+        Tilt and roll are read back from the rotations (`generators.orientations.tilt_and_roll`). The subsets default
+        to `default_subsets(tilt)`, so a set with no orientation exactly along `approach` (a Fibonacci set, graspnet's
+        views) has an EMPTY top-down subset: `ReachMap.levels()` then says top-down is not tested instead of promoting
+        hemisphere points to it. Pass `subsets` to name your own (an empty mask still means "not tested").
+
+        WHY (P5, docs/proposals/api-layout-2026-12-06.md): the spike fed graspnet's 64 Fibonacci views through the
+        engine and `levels()` called 115 of 117 belt points top-down with zero top-down orientations tested."""
+        rotations = np.asarray(rotations, float).reshape(-1, 3, 3)
+        approach = _frames.unit(np.asarray(approach, float))
+        tilt, roll = _orientations.tilt_and_roll(rotations, approach)
+        tilt = np.where(tilt < 1e-9, 0.0, tilt)
+        if subsets is not None:
+            unknown = set(subsets) - set(SUBSETS)
+            if unknown:
+                raise ValueError(f"unknown orientation subsets {sorted(unknown)}: one of {SUBSETS}")
+            subsets = {name: np.asarray(mask, bool).reshape(len(rotations)) for name, mask in subsets.items()}
+        return cls(R=rotations, tilt=tilt, roll=roll, approach=approach, subsets=subsets)
 
     @classmethod
     def sample(
@@ -68,30 +109,16 @@ class OrientationSet:
     ) -> OrientationSet:
         """Rings every `tilt_step_deg` from the approach out to `max_tilt_deg`, `n_rolls` rolls each.
 
-        Defaults give 22 directions x 6 rolls = 132 orientations (4-DOF: 6, hemisphere: 90)."""
-        a = np.asarray(approach, float)
-        a = a / np.linalg.norm(a)
-        base = _frame_from_z(a[None])[0]  # tool frame whose +Z is the approach
-        tilts = np.deg2rad(np.arange(0.0, max_tilt_deg + 1e-9, tilt_step_deg))
-        dirs, tilt_of = [], []
-        for t in tilts:
-            # WHY ~ sin(t) azimuths: roughly even spacing over the sphere; poles get exactly one.
-            n_az = 1 if np.sin(t) < 1e-9 else max(3, int(round(2 * np.pi * np.sin(t) / np.deg2rad(tilt_step_deg))))
-            for k in range(n_az):
-                az = 2 * np.pi * k / n_az
-                local = np.array([np.sin(t) * np.cos(az), np.sin(t) * np.sin(az), np.cos(t)])
-                dirs.append(base @ local)
-                tilt_of.append(t)
-        dirs = np.asarray(dirs)
-        frames = _frame_from_z(dirs)
-        # The 0-tilt frame must be exactly `base`, so the 4-DOF rolls are rolls of one known frame.
-        frames[0] = base
-        rolls = 2 * np.pi * np.arange(n_rolls) / n_rolls
-        R = (frames[:, None] @ _rot_z(rolls)[None]).reshape(-1, 3, 3)
+        Defaults give 22 directions x 6 rolls = 132 orientations (4-DOF: 6, hemisphere: 90). The generators are
+        `generators.orientations.tilt_rings` x `rolls` through `generators.frames.frames_from_axis`; ring 0 is
+        exactly the approach, so the top-down rolls are rolls of one known frame."""
+        a = _frames.unit(np.asarray(approach, float))
+        rings = _orientations.tilt_rings(a, tilt_step_deg, max_tilt_deg)
+        rolls = _orientations.rolls(n_rolls)
         return cls(
-            R=R,
-            tilt=np.repeat(np.asarray(tilt_of), n_rolls),
-            roll=np.tile(rolls, len(frames)),
+            R=_frames.frames_from_axis(rings.directions, rolls),
+            tilt=np.repeat(rings.tilt, n_rolls),
+            roll=np.tile(rolls, len(rings.directions)),
             approach=a,
         )
 

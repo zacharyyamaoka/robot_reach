@@ -45,6 +45,7 @@ from typing import Literal
 import numpy as np
 
 from .codes import Code
+from .reach import checked_inverse
 from .rest import Gate, RestReport, RestStudy, default_q, wrap_into_limits
 
 OBJECTIVES = ("energy", "readiness", "compactness", "occlusion")
@@ -233,8 +234,8 @@ def workspace_configurations(arm, ws: Workspace, seeds: Sequence[np.ndarray] = (
             raise ValueError(f"workspace {ws.name!r} has neither targets nor joint_targets")
         T = np.asarray(ws.targets, float).reshape(-1, 4, 4)
         if arm.ik is not None:
-            Q, code = arm.inverse(T)
-            notes.append("workspace: the arm's own IK, every branch")
+            Q, code = checked_inverse(arm, T, torque=False)  # the engine's re-checks: limits, FK round trip, collision
+            notes.append("workspace: the arm's own IK, every branch, re-checked (limits, FK round trip)")
         else:
             from .urdf import into_limits, numeric_ik
 

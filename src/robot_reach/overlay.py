@@ -55,6 +55,7 @@ def color_mode(reach, color_by: str) -> str:
 # way you can see like all the voxels that were sampled in the first place"): the "no IK solution"
 # code colour, so "All" shows the whole grid and empty still reads as empty.
 EMPTY_RGB = CODE_COLORS[Code.NO_SOLUTION]
+NOT_TESTED_RGB = (190, 190, 196)  # a level the orientation set could not judge (`ReachMap.untested_levels`)
 
 # Consistency (bam_reach v1's "colour by consistency"): did FK(IK) land back on the target at a point?
 # A branch the library checked and passed is any of these codes (the round trip comes before them).
@@ -142,7 +143,12 @@ def bins(reach, color_by: str, colormap: str = DEFAULT_COLORMAP, reverse: bool =
         colors = level_colors(colormap, reverse)
         key = lv.astype(str)
         rows.append({"key": "0", "label": LEVEL_NAMES[0], "meaning": LEVEL_MEANINGS[0], "rgb": EMPTY_RGB})
+        untested = reach.untested_levels() if hasattr(reach, "untested_levels") else ()
         for k in ((3,) if reach.task == "position" else (3, 4, 5, 6)):
+            if k in untested:  # the orientation set holds none of this level's orientations: say so, never a 0 count
+                rows.append({"key": str(k), "label": f"{LEVEL_NAMES[k]}: not tested", "rgb": NOT_TESTED_RGB,
+                             "meaning": f"not tested: the orientation set has no orientation of this kind ({LEVEL_MEANINGS[k]})"})
+                continue
             rows.append({"key": str(k), "label": LEVEL_NAMES[k], "meaning": LEVEL_MEANINGS[k], "rgb": colors[k]})
     elif mode == "IK solutions":
         v = reach.n_solutions.max(axis=1) if P else np.zeros(0, int)
@@ -184,8 +190,10 @@ def colors_and_legend(reach, color_by: str, idx: np.ndarray, colormap: str = DEF
         colors = level_rgb(lv, level_colors(colormap, reverse))
         colors[lv == 0] = EMPTY_RGB
         keys = (3,) if reach.task == "position" else (3, 4, 5, 6)
+        untested = reach.untested_levels() if hasattr(reach, "untested_levels") else ()
         cols = level_colors(colormap, reverse)
-        legend = f"{_sw(EMPTY_RGB)} {LEVEL_NAMES[0]} · " + " ".join(f"{_sw(cols[k])} {LEVEL_NAMES[k]}" for k in keys)
+        legend = f"{_sw(EMPTY_RGB)} {LEVEL_NAMES[0]} · " + " ".join(
+            f"{_sw(NOT_TESTED_RGB)} {LEVEL_NAMES[k]}: not tested" if k in untested else f"{_sw(cols[k])} {LEVEL_NAMES[k]}" for k in keys)
     elif mode == "fraction of orientations":
         v = reach.score("dexterous")[idx]
         colors = colormap_rgb(v, 0.0, 1.0, colormap, reverse)

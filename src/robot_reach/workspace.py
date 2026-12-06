@@ -127,16 +127,21 @@ class ReachableWorkspace:
         ws = cls(m.arm_name, frame, tuple(m.joint_names), np.asarray(base_xyz, float), positions,
                  float(voxel_size or _infer_step(positions)), np.asarray(m.orientations.R, float), np.degrees(m.orientations.tilt),
                  po, np.asarray(m.sol_q, float), cfg, configs)
-        ws._register_builtins(oriented=m.task != "position")
+        subsets = None
+        if m.orientations.subsets is not None:  # a set with its own named subsets (`OrientationSet.from_rotations`)
+            subsets = {name: m.orientations.subset(name) for name in ("top_down", "hemisphere", "dexterous")}
+        ws._register_builtins(oriented=m.task != "position", subsets=subsets)
         return ws
 
-    def _register_builtins(self, oriented: bool) -> None:
+    def _register_builtins(self, oriented: bool, subsets: dict | None = None) -> None:
         O, t = len(self.rotations), self.tilt_deg
         every = np.ones(O, bool)
         built = [("full", every, "none", None), ("reachable", every, "any", "full")]
         if oriented:  # WHY: a position-only arm claims no orientation workspace (as ReachMap.workspace)
-            built += [("top_down", t < 1e-4, "all", "reachable"), ("hemisphere", t <= 90 + 1e-4, "all", "top_down"),
-                      ("dexterous", every, "all", "hemisphere")]
+            own = subsets or {"top_down": t < 1e-4, "hemisphere": t <= 90 + 1e-4, "dexterous": every}
+            # an empty subset is "not tested": its region has no member (`voxel_mask` needs orient.any())
+            built += [("top_down", own["top_down"], "all", "reachable"), ("hemisphere", own["hemisphere"], "all", "top_down"),
+                      ("dexterous", own["dexterous"], "all", "hemisphere")]
         for name, orient, rule, parent in built:
             self._store[name] = (WorkspaceRegion(self, name, orient, rule), parent)
 

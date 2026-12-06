@@ -64,6 +64,7 @@ from pathlib import Path
 import numpy as np
 
 from .codes import Code
+from .reach import checked_inverse
 from .goals import Camera, drive_limits, occlusion_mask, potential, trapezoid_time
 
 METRICS = ("readiness", "reach", "clearance", "occlusion", "energy", "aim")
@@ -205,7 +206,7 @@ def candidates(arm, zone: PickZone, *, joint_samples: int = 2000, hand_step: flo
         H = np.asarray(heights if heights is not None else np.arange(zone.item_height + 0.03, 0.601, hand_step), float)
         P = np.array([np.asarray(zone.centre) + l * a + w * c + h * zone.up for l in L for w in W for h in H])
         T = np.concatenate([tool_down(P, yaw) for yaw in yaws_deg])
-        q, code = arm.inverse(T)
+        q, code = checked_inverse(arm, T, torque=False)  # the engine's re-checks: limits, FK round trip, collision
         good = code == Code.OK
         qs.append(q[good])
         src += ["hand"] * int(good.sum())
@@ -341,12 +342,12 @@ def self_collision(arm, q: np.ndarray, radius: float = 0.045, arc_min: float | N
 
 def tool_down(points: np.ndarray, yaw_deg: float) -> np.ndarray:
     """(P, 3) -> (P, 4, 4) tool poses at `points`, the tool's +z straight down, turned `yaw_deg` about z."""
-    yaw = math.radians(yaw_deg)
-    R = np.array([[math.cos(yaw), math.sin(yaw), 0.0], [math.sin(yaw), -math.cos(yaw), 0.0], [0.0, 0.0, -1.0]])
-    T = np.tile(np.eye(4), (len(points), 1, 1))
-    T[:, :3, :3] = R
-    T[:, :3, 3] = points
-    return T
+    from .generators import frames
+
+    # WHY roll -yaw: `frames_from_axis` turns the frame about its own +z (now pointing down), which is -z in the base
+    down = frames.frames_from_axis([(0.0, 0.0, -1.0)], [-math.radians(yaw_deg)])
+    points = np.asarray(points, float).reshape(-1, 3)
+    return frames.poses(np.repeat(down, len(points), axis=0), points)
 
 
 def zone_configurations(arm, zone: PickZone, *, hover: float = 0.05, grid: int = 5, yaws_deg: Sequence[float] = (0.0, 90.0)):
@@ -355,7 +356,7 @@ def zone_configurations(arm, zone: PickZone, *, hover: float = 0.05, grid: int =
     pts = zone.points(zone.item_height + hover, grid)
     qs, oks = [], []
     for yaw in yaws_deg:
-        q, code = arm.inverse(tool_down(pts, yaw))
+        q, code = checked_inverse(arm, tool_down(pts, yaw), torque=False)
         qs.append(q)
         oks.append(code == Code.OK)
     return np.concatenate(qs, axis=1), np.concatenate(oks, axis=1)
