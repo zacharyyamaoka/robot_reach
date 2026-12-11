@@ -26,3 +26,5 @@ BAM Reach v2 (project note: ~/zach_brain/PROJECT - BAM Reach.md). Read README.md
 - `packages/robot_geometry_utils/` is its own distribution (own pyproject, tests: `pytest packages/robot_geometry_utils/tests`),
   kept here only because robot_reach is public and needs it installable. WHY (2026-12-06): its separate repo was private.
   It must never import robot_reach (its purity test). Own repo later: `git subtree split --prefix=packages/robot_geometry_utils`.
+
+@AGENTS.md
